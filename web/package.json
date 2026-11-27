@@ -2,6 +2,7 @@
   "name": "baradwatchu-client-status",
   "version": "0.0.1",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "scripts": {
     "sync-version": "node sync-version.mjs",
     "prebuild": "node check-node.mjs && node sync-version.mjs",

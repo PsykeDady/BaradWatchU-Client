@@ -382,3 +382,9 @@ aggiornati accettano ancora richieste precedenti senza metadati. Il consenso rim
 120 secondi; i risultati remoti completati restano nella memoria del servizio per un'ora,
 indipendentemente dalla cronologia locale. Vedere [il protocollo](docs/remote-protocol.md)
 per campi aggiuntivi e compatibilità.
+
+## Licenza
+
+BaradWatchU-Client è software libero: puoi ridistribuirlo e/o modificarlo secondo i termini della GNU General Public License pubblicata dalla Free Software Foundation, versione 3 o (a tua scelta) qualsiasi versione successiva (`GPL-3.0-or-later`). È distribuito SENZA ALCUNA GARANZIA; il testo completo è in [LICENSE](LICENSE).
+
+I controlli personalizzati sono programmi separati che il Client esegue come processi indipendenti: scrivere o distribuire un proprio controllo non obbliga di per sé a rilasciarlo sotto GPL.

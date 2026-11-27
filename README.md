@@ -381,3 +381,9 @@ strict protocol-v1 readers reject the optional `requester` field; upgraded reade
 accept legacy requests without it. Consent remains 120 seconds; completed remote results
 remain available in service memory for one hour, independently of local history.
 See [the protocol](docs/remote-protocol.md) for the additive fields and compatibility.
+
+## License
+
+BaradWatchU-Client is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version (`GPL-3.0-or-later`). It is distributed WITHOUT ANY WARRANTY; see [LICENSE](LICENSE) for the full text.
+
+Custom checks are separate programs that the Client runs as independent processes: writing or distributing your own check does not by itself require licensing it under the GPL.
