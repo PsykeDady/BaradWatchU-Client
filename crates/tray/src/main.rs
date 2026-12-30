@@ -27,6 +27,8 @@ fn help() -> String {
 
 fn run() -> Result<(), String> {
     platform::check_session()?;
+    let agent = agent::Agent::locate()?;
+    let needs_dashboard = platform::needs_dashboard();
     let Some(lock) = platform::acquire_instance_lock()? else {
         println!(
             "{}",
@@ -35,9 +37,22 @@ fn run() -> Result<(), String> {
                 baradwatchu_messages::configured_language()
             )
         );
+        if needs_dashboard {
+            agent.open_dashboard(agent::DashboardRoute::Status)?;
+        }
         return Ok(());
     };
-    let agent = agent::Agent::locate()?;
+    if needs_dashboard {
+        // The tray stays useful without the dashboard (notifications, consent requests).
+        if let Err(error) = agent.open_dashboard(agent::DashboardRoute::Status) {
+            let language = baradwatchu_messages::configured_language();
+            eprintln!(
+                "{}: {}",
+                baradwatchu_messages::message("cli.error", language),
+                baradwatchu_messages::localize_diagnostic(&error, language)
+            );
+        }
+    }
     platform::run(Box::new(move |post| app::App::new(post, agent, lock)))
 }
 

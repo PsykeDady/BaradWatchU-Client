@@ -34,6 +34,45 @@ pub fn check_session() -> Result<(), String> {
     }
 }
 
+/// Whether the desktop has a host that shows StatusNotifierItem icons. GNOME has none
+/// without the AppIndicator extension. Any D-Bus failure counts as "no host".
+fn icon_host_available() -> bool {
+    let query = || -> zbus::Result<bool> {
+        let bus = zbus::blocking::connection::Builder::session()?
+            .method_timeout(Duration::from_secs(2))
+            .build()?;
+        let reply = bus.call_method(
+            Some("org.kde.StatusNotifierWatcher"),
+            "/StatusNotifierWatcher",
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &(
+                "org.kde.StatusNotifierWatcher",
+                "IsStatusNotifierHostRegistered",
+            ),
+        )?;
+        let value: zbus::zvariant::OwnedValue = reply.body().deserialize()?;
+        Ok(bool::try_from(value)?)
+    };
+    query().unwrap_or(false)
+}
+
+/// systemd runs XDG autostart entries as `app-NAME@autostart.service`; application menus and
+/// terminals use other units.
+fn is_autostart_cgroup(cgroup: &str) -> bool {
+    cgroup
+        .lines()
+        .any(|line| line.ends_with("@autostart.service"))
+}
+
+/// Without a visible icon, starting the tray by hand would show nothing: open the dashboard
+/// instead. Never at login, where the tray must start silently.
+pub fn needs_dashboard() -> bool {
+    let at_login = fs::read_to_string("/proc/self/cgroup")
+        .is_ok_and(|cgroup| is_autostart_cgroup(&cgroup));
+    !at_login && !icon_host_available()
+}
+
 /// The StatusNotifierItem backend runs its own D-Bus worker thread, so the main thread
 /// only needs to process tray messages.
 pub fn run(build: Builder) -> Result<(), String> {
@@ -213,7 +252,7 @@ pub fn desktop_entry(exe: &Path) -> Result<String, String> {
     let language = baradwatchu_messages::configured_language();
     let comment = baradwatchu_messages::message("tray.desktop.comment", language);
     Ok(format!(
-        "[Desktop Entry]\nType=Application\nName=BaradWatchU Tray\nComment={comment}\nExec={}\nIcon=security-high\nTerminal=false\nCategories=System;Security;\nX-GNOME-Autostart-enabled=true\nX-KDE-autostart-after=panel\n{AUTOSTART_MARKER}\n",
+        "[Desktop Entry]\nType=Application\nName=BaradWatchU Tray\nComment={comment}\nExec={}\nIcon=baradwatchu-client\nTerminal=false\nCategories=System;Security;\nX-GNOME-Autostart-enabled=true\nX-KDE-autostart-after=panel\n{AUTOSTART_MARKER}\n",
         exec_value(exe)?
     ))
 }
@@ -248,6 +287,20 @@ pub fn set_autostart(enabled: bool, exe: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_systemd_autostart_units_count_as_login_start() {
+        let unit = |name: &str| {
+            format!("0::/user.slice/user-1000.slice/user@1000.service/app.slice/{name}\n")
+        };
+        assert!(is_autostart_cgroup(&unit(
+            "app-baradwatchu\\x2dtray@autostart.service"
+        )));
+        assert!(!is_autostart_cgroup(&unit(
+            "app-gnome-baradwatchu\\x2dtray-192249.scope"
+        )));
+        assert!(!is_autostart_cgroup(""));
+    }
 
     #[test]
     fn desktop_entry_quotes_exec_and_rejects_unsafe_paths() {

@@ -127,6 +127,13 @@ load_nvm() {
     declare -F nvm >/dev/null
 }
 
+# Explains how to get Node.js 20; the installer never installs it.
+node_install_hint() {
+    echo '  Node.js:       install Node.js 20 (web/.nvmrc) with nvm, then run this installer again:'
+    load_nvm || echo '                   install nvm: https://github.com/nvm-sh/nvm (then open a new terminal)'
+    echo "                   (cd '$ROOT/web' && nvm install)"
+}
+
 select_node_from_nvm() {
     local original_dir=$PWD version configured_prefix=${PREFIX-} had_prefix=0 nvm_status=0
     [[ ${PREFIX+x} ]] && had_prefix=1
@@ -264,7 +271,7 @@ deps() {
         printf '  %sRequired dependencies are missing: installation is blocked.%s\n' "$C_REQ" "$C_RST"
         ((clt_missing == 0)) || echo '  Command Line Tools: xcode-select --install'
         if ((build_missing)); then echo '  Rust:          https://rustup.rs (rustup toolchain install stable)'; fi
-        if ((node_missing)) && ((node_via_nvm == 0)); then echo '  Node.js:       select Node.js 20 >= 20.11.1 using web/.nvmrc (with nvm: cd web && nvm install)'; fi
+        if ((node_missing)) && ((node_via_nvm == 0)); then node_install_hint; fi
     else
         printf '  %sAll required dependencies are present.%s\n' "$C_OK" "$C_RST"
     fi

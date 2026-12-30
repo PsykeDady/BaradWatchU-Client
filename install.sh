@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 umask 022
 PRODUCT=Client BIN=baradwatchu-agent TRAY_BIN=baradwatchu-tray
+TRAY_ICON=share/icons/hicolor/scalable/apps/baradwatchu-client.svg
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 VERSION=$(awk '/^[[:space:]]*\[workspace[.]package\]/{f=1;next} /^[[:space:]]*\[/{f=0} f&&/^[[:space:]]*version[[:space:]]*=/{split($0,a,"\"");print a[2];exit}' "$ROOT/Cargo.toml")
 [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo 'Invalid SemVer in Cargo.toml' >&2; exit 1; }
@@ -98,6 +99,20 @@ load_nvm() {
     # shellcheck disable=SC1090
     source "$nvm_script" >/dev/null 2>&1 || :
     declare -F nvm >/dev/null
+}
+
+# Explains how to get Node.js 20; the installer never installs it.
+node_install_hint() {
+    echo '  Node.js:       install Node.js 20 (web/.nvmrc) with nvm, then run this installer again:'
+    if load_nvm; then
+        :
+    elif command -v pacman >/dev/null; then
+        echo '                   sudo pacman -S --needed nvm'
+        echo '                   source /usr/share/nvm/init-nvm.sh'
+    else
+        echo '                   install nvm: https://github.com/nvm-sh/nvm (then open a new terminal)'
+    fi
+    echo "                   (cd '$ROOT/web' && nvm install)"
 }
 
 select_node_from_nvm() {
@@ -247,8 +262,8 @@ deps() {
         done
     else
         section 'Audit tools'
-        dep_note "Skipped: the built-in checks target Arch Linux (pacman, checkupdates, KDE Plasma)."
-        dep_note "On $family the agent installs and runs, but most built-in checks report WARN or ERROR."
+        dep_note 'Skipped: this list uses Arch Linux package names. A check whose tool is missing says so in its result.'
+        [[ $family == Fedora ]] || dep_note "On $family some built-in checks (for example REQ-001 updates) are not available and report WARN."
     fi
 
     section 'Summary'
@@ -256,7 +271,7 @@ deps() {
         printf '  %sRequired dependencies are missing: installation is blocked.%s\n' "$C_REQ" "$C_RST"
         ((build_missing == 0)) || { [[ -n $suggest_build ]] && echo "  Build tools:   $suggest_build" || echo '  Build tools:   no package command known for this distribution'; }
         ((runtime_missing == 0)) || { [[ -n $suggest_runtime ]] && echo "  Runtime tools: $suggest_runtime" || echo '  Runtime tools: no package command known for this distribution'; }
-        if ((node_missing)) && ((node_via_nvm == 0)); then echo '  Node.js:       select Node.js 20 >= 20.11.1 using web/.nvmrc (with nvm: cd web && nvm install)'; fi
+        if ((node_missing)) && ((node_via_nvm == 0)); then node_install_hint; fi
     else
         printf '  %sAll required dependencies are present.%s\n' "$C_OK" "$C_RST"
     fi
@@ -539,7 +554,7 @@ owner() {
     if command -v rpm >/dev/null && o=$(rpm -qf "$p" 2>/dev/null); then printf '%s\n' "$o"; fi
     return 0
 }
-allowed() { [[ "$1" != /* && "$1" != *'..'* && ( "$1" == "bin/$BIN" || "$1" == "bin/$TRAY_BIN" || "$1" == share/applications/baradwatchu-tray.desktop || "$1" == share/baradwatchu-client/* ) ]]; }
+allowed() { [[ "$1" != /* && "$1" != *'..'* && ( "$1" == "bin/$BIN" || "$1" == "bin/$TRAY_BIN" || "$1" == share/applications/baradwatchu-tray.desktop || "$1" == "$TRAY_ICON" || "$1" == share/baradwatchu-client/* ) ]]; }
 # Per-user tray autostart (XDG). Runs unprivileged, as the invoking user, never as root.
 user_autostart_file() { printf '%s/autostart/baradwatchu-tray.desktop\n' "${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}"; }
 remove_user_autostart() {
@@ -697,15 +712,16 @@ install_source() {
     install -D -m 0755 "$BUILD_DIR/cargo-target/release/$BIN" "$STAGE_DIR/bin/$BIN"
     if ((WITH_TRAY)); then
         install -D -m 0755 "$BUILD_DIR/cargo-target/release/$TRAY_BIN" "$STAGE_DIR/bin/$TRAY_BIN"
+        install -D -m 0644 "$ROOT/crates/tray/assets/baradwatchu-client.svg" "$STAGE_DIR/$TRAY_ICON"
         mkdir -p "$STAGE_DIR/share/applications"
-        printf '[Desktop Entry]\nType=Application\nName=BaradWatchU Tray\nComment=Stato di BaradWatchU, notifiche e richieste di consenso\nExec="%s"\nIcon=security-high\nTerminal=false\nCategories=System;Security;\n' "$PREFIX/bin/$TRAY_BIN" > "$STAGE_DIR/share/applications/baradwatchu-tray.desktop"
+        printf '[Desktop Entry]\nType=Application\nName=BaradWatchU Tray\nComment=Stato di BaradWatchU, notifiche e richieste di consenso\nExec="%s"\nIcon=baradwatchu-client\nTerminal=false\nCategories=System;Security;\n' "$PREFIX/bin/$TRAY_BIN" > "$STAGE_DIR/share/applications/baradwatchu-tray.desktop"
     fi
     mkdir -p "$STAGE_DIR/share/baradwatchu-client"
     cp -a "$BUILD_DIR/cargo-target/share/baradwatchu-client/." "$STAGE_DIR/share/baradwatchu-client/"
     mkdir -p "$STAGE_DIR/$app"; cp -a "$BUILD_DIR/angular/browser/." "$STAGE_DIR/$app/"
     : > "$STAGE_DIR/manifest-entries"
     local -a stage_roots=("$STAGE_DIR/bin" "$STAGE_DIR/share/baradwatchu-client")
-    ((WITH_TRAY == 0)) || stage_roots+=("$STAGE_DIR/share/applications")
+    ((WITH_TRAY == 0)) || stage_roots+=("$STAGE_DIR/share/applications" "$STAGE_DIR/share/icons")
     if [[ -e "$manifest" || -L "$manifest" ]]; then
         load_manifest
         while IFS= read -r line; do [[ -z "$line" ]] && continue; IFS=$'\t' read -r _ h rel <<< "$line"; old["$rel"]=$h; done < <(tail -n +5 "$manifest")
@@ -739,6 +755,8 @@ install_source() {
         unset 'old[$rel]'
     done
     for rel in "${!old[@]}"; do [[ ! -e "$PREFIX/$rel" ]] || unlink -- "$PREFIX/$rel"; done
+    # Desktops notice new icons, and distrust an older icon cache, by this folder's date.
+    ((WITH_TRAY == 0)) || touch -c -- "$PREFIX/share/icons/hicolor"
     mkdir -p -- "$(dirname -- "$manifest")"; tmp=$(mktemp "${manifest}.baradwatchu.XXXXXX")
     { printf 'BaradWatchU source manifest v1\nclient\n%s\n%s\n' "$PREFIX" "$VERSION"; cat "$STAGE_DIR/manifest-entries"; } > "$STAGE_DIR/final-manifest"
     if ! install -m 0644 "$STAGE_DIR/final-manifest" "$tmp"; then unlink -- "$tmp"; fail 'could not stage source manifest'; fi

@@ -1,6 +1,6 @@
 // Exercises the Linux built-in scripts (catalog/checks, /usr/bin/bash).
 #![cfg(target_os = "linux")]
-//! Fixture tests for the built-in Arch checks whose PASS criteria follow the workstation
+//! Fixture tests for the built-in Linux checks whose PASS criteria follow the workstation
 //! audit baseline (REQUIREMENTS §5 SEC-003/006/007/008-010, skill audit-postazione R1-R5).
 //! Absolute system paths in each script are rewritten to fixture files and stub commands.
 
@@ -124,16 +124,28 @@ fn bin(fixture: &Fixture, name: &str) -> (String, PathBuf) {
 
 fn screen_lock_fixture() -> Fixture {
     let fixture = Fixture::new("req007");
-    let replacements = [bin(&fixture, "kreadconfig6"), bin(&fixture, "pgrep")];
+    let replacements = [
+        bin(&fixture, "kreadconfig6"),
+        bin(&fixture, "pgrep"),
+        bin(&fixture, "gsettings"),
+        bin(&fixture, "pacman"),
+        bin(&fixture, "dnf"),
+    ];
     let replacements: Vec<(&str, PathBuf)> = replacements
         .iter()
         .map(|(a, b)| (a.as_str(), b.clone()))
         .collect();
     fixture.install(
-        &[(
-            "check.sh",
-            include_str!("../../../catalog/checks/REQ-007/check.sh"),
-        )],
+        &[
+            (
+                "check.sh",
+                include_str!("../../../catalog/checks/REQ-007/check.sh"),
+            ),
+            (
+                "gnome.sh",
+                include_str!("../../../catalog/checks/REQ-007/gnome.sh"),
+            ),
+        ],
         &replacements,
     );
     // Each key comes from KS_<Key>; unset keys return the --default value like kreadconfig6.
@@ -141,7 +153,15 @@ fn screen_lock_fixture() -> Fixture {
         "bin/kreadconfig6",
         "#!/usr/bin/bash\nwhile (($#)); do case $1 in --key) key=$2; shift;; --default) def=$2; shift;; esac; shift; done\nvar=KS_$key\nprintf '%s\\n' \"${!var:-$def}\"\n",
     );
-    fixture.executable("bin/pgrep", "#!/usr/bin/bash\nexit 1\n");
+    // RUNNING is the only process found; GSettings keys come from GS_<key>, "-" as "_".
+    fixture.executable(
+        "bin/pgrep",
+        "#!/usr/bin/bash\n[[ ${!#} == \"${RUNNING:-}\" ]]\n",
+    );
+    fixture.executable(
+        "bin/gsettings",
+        "#!/usr/bin/bash\nvar=GS_${3//-/_}\n[[ -n ${!var:-} ]] || exit 1\nprintf '%s\\n' \"${!var}\"\n",
+    );
     fixture
 }
 
@@ -210,13 +230,85 @@ fn screen_lock_requires_five_minutes_and_immediate_password() {
     assert_eq!(x11["status"], "NOT_APPLICABLE");
 }
 
+#[test]
+fn gnome_screen_lock_follows_the_same_thresholds() {
+    let fixture = screen_lock_fixture();
+    let run = |changes: &[(&str, &str)], parameters: Option<Value>| {
+        let mut env = vec![
+            ("XDG_CURRENT_DESKTOP", "GNOME"),
+            ("RUNNING", "gnome-shell"),
+            ("GS_idle_delay", "uint32 300"),
+            ("GS_lock_enabled", "true"),
+            ("GS_lock_delay", "uint32 0"),
+            ("GS_disable_lock_screen", "false"),
+        ];
+        env.extend_from_slice(changes);
+        fixture.run(&env, parameters)
+    };
+    let compliant = run(&[], None);
+    assert_eq!(compliant["status"], "PASS", "{compliant}");
+    // GNOME locks on X11 too; the scheduled audit has no desktop variables.
+    assert_eq!(run(&[("XDG_SESSION_TYPE", "x11")], None)["status"], "PASS");
+    assert_eq!(run(&[("XDG_CURRENT_DESKTOP", "")], None)["status"], "PASS");
+
+    for (key, value, expected) in [
+        ("GS_idle_delay", "uint32 0", "Mai"),
+        ("GS_idle_delay", "uint32 900", "900 secondi"),
+        ("GS_lock_enabled", "false", "disattivato"),
+        ("GS_lock_delay", "uint32 30", "30 secondi"),
+        ("GS_disable_lock_screen", "true", "vietato"),
+        ("GS_ubuntu_lock_on_suspend", "false", "sospensione"),
+    ] {
+        let result = run(&[(key, value)], None);
+        assert_eq!(result["status"], "FAIL", "{key}={value}: {result}");
+        assert!(summary(&result).contains(expected), "{result}");
+    }
+    assert_eq!(run(&[("GS_idle_delay", "")], None)["status"], "WARN");
+    let relaxed = run(
+        &[
+            ("GS_idle_delay", "uint32 600"),
+            ("GS_lock_delay", "uint32 5"),
+        ],
+        Some(serde_json::json!({"maxTimeoutMinutes": 10, "maxLockGraceSeconds": 5})),
+    );
+    assert_eq!(relaxed["status"], "PASS", "{relaxed}");
+
+    fs::remove_file(fixture.path("bin/gsettings")).unwrap();
+    assert_eq!(run(&[], None)["status"], "WARN");
+}
+
+#[test]
+fn install_hints_match_the_package_manager() {
+    let fixture = screen_lock_fixture();
+    fs::remove_file(fixture.path("bin/kreadconfig6")).unwrap();
+    let details = || fixture.run(&with_plasma(&[]), None)["details"].to_string();
+    assert!(!details().contains("sudo"));
+    fixture.executable("bin/dnf", "#!/usr/bin/bash\n");
+    assert!(details().contains("dnf install kf6-kconfig"));
+    fixture.executable("bin/pacman", "#!/usr/bin/bash\n");
+    assert!(details().contains("pacman -S --needed kconfig"));
+
+    let fixture = password_fixture();
+    fs::remove_file(fixture.path("bin/chage")).unwrap();
+    let details = || fixture.run(&[("USER", "alice")], None)["details"].to_string();
+    assert!(!details().contains("sudo"));
+    fixture.executable("bin/dnf", "#!/usr/bin/bash\n");
+    assert!(details().contains("dnf install shadow-utils"));
+    fixture.executable("bin/pacman", "#!/usr/bin/bash\n");
+    assert!(details().contains("pacman -S --needed shadow"));
+}
+
 // ---------------------------------------------------------------- REQ-008 passwords
 
 fn password_fixture() -> Fixture {
     let fixture = Fixture::new("req008");
     let chage = bin(&fixture, "chage");
+    let pacman = bin(&fixture, "pacman");
+    let dnf = bin(&fixture, "dnf");
     let replacements = vec![
         (chage.0.as_str(), chage.1.clone()),
+        (pacman.0.as_str(), pacman.1.clone()),
+        (dnf.0.as_str(), dnf.1.clone()),
         ("/etc/login.defs", fixture.path("login.defs")),
         (
             "/etc/security/pwquality.conf",
@@ -320,10 +412,13 @@ fn password_policy_follows_age_warning_length_classes_and_credits() {
 
 fn antivirus_fixture() -> Fixture {
     let fixture = Fixture::new("req002");
-    let pacman = bin(&fixture, "pacman");
+    let clamd = bin(&fixture, "clamd");
+    let clamscan = bin(&fixture, "clamscan");
     let systemctl = bin(&fixture, "systemctl");
     let replacements = vec![
-        (pacman.0.as_str(), pacman.1.clone()),
+        (clamd.0.as_str(), clamd.1.clone()),
+        ("/usr/sbin/clamd", fixture.path("missing-sbin-clamd")),
+        (clamscan.0.as_str(), clamscan.1.clone()),
         (systemctl.0.as_str(), systemctl.1.clone()),
         ("/etc/clamav/clamd.conf", fixture.path("clamd.conf")),
         ("/etc/clamd.d/scan.conf", fixture.path("missing-scan.conf")),
@@ -337,14 +432,11 @@ fn antivirus_fixture() -> Fixture {
         )],
         &replacements,
     );
-    fixture.executable(
-        "bin/pacman",
-        "#!/usr/bin/bash\n[[ ${CLAMAV_INSTALLED:-yes} == yes ]]\n",
-    );
+    fixture.executable("bin/clamd", "#!/usr/bin/bash\n");
     // INACTIVE lists units reported inactive; "unknown" simulates an unreachable systemd.
     fixture.executable(
         "bin/systemctl",
-        "#!/usr/bin/bash\nif [[ ${SYSTEMD:-ok} == unknown ]]; then echo 'Failed to connect to bus'; exit 1; fi\ncase \" ${INACTIVE:-} \" in *\" $2 \"*) echo inactive; exit 3;; esac\ncase $2 in clamav-daemon.service|clamav-freshclam.service|clamav-clamonacc.service) echo active; exit 0;; esac\necho inactive; exit 3\n",
+        "#!/usr/bin/bash\nif [[ ${SYSTEMD:-ok} == unknown ]]; then echo 'Failed to connect to bus'; exit 1; fi\ncase \" ${INACTIVE:-} \" in *\" $2 \"*) echo inactive; exit 3;; esac\ncase \" ${ACTIVE:-} \" in *\" $2 \"*) echo active; exit 0;; esac\ncase $2 in clamav-daemon.service|clamav-freshclam.service|clamav-clamonacc.service) echo active; exit 0;; esac\necho inactive; exit 3\n",
     );
     fixture.write(
         "clamd.conf",
@@ -373,6 +465,16 @@ fn antivirus_requires_all_services_prevention_and_fresh_signatures() {
     );
     assert_eq!(no_updater["status"], "FAIL");
 
+    // Fedora unit names, with the signature update run by a timer.
+    let fedora = fixture.run(
+        &[
+            ("INACTIVE", "clamav-daemon.service clamav-freshclam.service"),
+            ("ACTIVE", "clamd@scan.service clamav-freshclam-once.timer"),
+        ],
+        None,
+    );
+    assert_eq!(fedora["status"], "PASS", "{fedora}");
+
     let unknown = fixture.run(&[("SYSTEMD", "unknown")], None);
     assert_eq!(unknown["status"], "WARN");
 
@@ -398,8 +500,15 @@ fn antivirus_requires_all_services_prevention_and_fresh_signatures() {
     assert_eq!(stale["status"], "FAIL");
     assert!(summary(&stale).contains("10 giorni"));
 
-    let missing = fixture.run(&[("CLAMAV_INSTALLED", "no")], None);
+    fs::remove_file(fixture.path("bin/clamd")).unwrap();
+    let missing = fixture.run(&[], None);
     assert_eq!(missing["status"], "FAIL");
+    assert!(summary(&missing).contains("non risulta installato"));
+    // Fedora: the clamav package has the command-line scanner only.
+    fixture.executable("bin/clamscan", "#!/usr/bin/bash\n");
+    let no_engine = fixture.run(&[], None);
+    assert_eq!(no_engine["status"], "FAIL");
+    assert!(summary(&no_engine).contains("senza il motore clamd"));
 }
 
 // ---------------------------------------------------------------- REQ-006 encryption

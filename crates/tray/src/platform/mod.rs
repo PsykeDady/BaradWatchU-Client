@@ -1,5 +1,5 @@
 //! Operating-system adapters behind one interface. Each platform module provides:
-//! `check_session`, `run` (event loop), `consent_dialog`, `info_dialog`,
+//! `check_session`, `needs_dashboard`, `run` (event loop), `consent_dialog`, `info_dialog`,
 //! `autostart_enabled` and `set_autostart`. Everything else in the tray is shared.
 use crate::{
     app::{App, Msg},
@@ -33,6 +33,12 @@ pub use windows::*;
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::*;
+
+/// Windows and macOS always have a place for the icon.
+#[cfg(not(target_os = "linux"))]
+pub fn needs_dashboard() -> bool {
+    false
+}
 
 /// Posts a message to the tray's main-thread event loop from any thread.
 pub type Poster = Arc<dyn Fn(Msg) + Send + Sync>;
@@ -164,7 +170,7 @@ pub fn notify(note: Note) {
         #[cfg(all(unix, not(target_os = "macos")))]
         {
             notification
-                .icon("security-high")
+                .icon("baradwatchu-client")
                 .urgency(match note.urgency {
                     crate::model::Urgency::Low => notify_rust::Urgency::Low,
                     crate::model::Urgency::Normal => notify_rust::Urgency::Normal,

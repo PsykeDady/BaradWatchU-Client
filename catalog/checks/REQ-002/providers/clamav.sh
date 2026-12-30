@@ -3,8 +3,11 @@ set -u -o pipefail
 # REQ-002 provider "clamav": ClamAV (clamd + freshclam + clamonacc). Output contract: builtin
 # JSON {id, status, summary, details}; the agent combines providers via acceptedProviders.
 id=REQ-002
-if ! /usr/bin/pacman -Q clamav >/dev/null 2>&1; then
-  printf '{"id":"%s","status":"FAIL","summary":"ClamAV non risulta installato","details":["pacman -Q clamav non ha trovato il pacchetto"]}' "$id"
+# The daemon executable is checked, not a package: names differ (on Fedora clamd is a separate
+# package from clamav).
+if [[ ! -x /usr/bin/clamd && ! -x /usr/sbin/clamd ]]; then
+  if [[ -x /usr/bin/clamscan ]]; then summary='ClamAV è installato senza il motore clamd'; else summary='ClamAV non risulta installato'; fi
+  printf '{"id":"%s","status":"FAIL","summary":"%s","details":["Eseguibile clamd non trovato in /usr/bin o /usr/sbin"]}' "$id" "$summary"
   exit 0
 fi
 
@@ -22,7 +25,7 @@ active_unit() {
   printf 'inactive'
 }
 daemon_state=$(active_unit clamav-daemon.service clamd@scan.service clamd.service)
-updater_state=$(active_unit clamav-freshclam.service freshclam.service)
+updater_state=$(active_unit clamav-freshclam.service freshclam.service clamav-freshclam-once.timer)
 onaccess_state=$(active_unit clamav-clamonacc.service clamonacc.service)
 daemon=${daemon_state%%:*}; daemon_unit=${daemon_state#*:}
 updater=${updater_state%%:*}; updater_unit=${updater_state#*:}

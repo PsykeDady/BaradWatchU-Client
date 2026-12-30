@@ -224,6 +224,7 @@ dependencies = [
  "tao",
  "tauri-winrt-notification",
  "tray-icon",
+ "zbus",
 ]
 
 [[package]]

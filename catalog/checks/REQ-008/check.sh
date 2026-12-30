@@ -29,7 +29,9 @@ for value in "$max_required" "$min_warning" "$min_length" "$min_classes"; do
 done
 user=${USER:-}
 if [[ -z $user || ! -x /usr/bin/chage ]]; then
-  printf '{"id":"%s","status":"WARN","summary":"Non è possibile leggere la scadenza della password dell’utente corrente","details":["Comando richiesto: /usr/bin/chage e account locale leggibile","Per installare chage su Arch: sudo pacman -S --needed shadow"]}' "$id"
+  hint=''
+  if [[ -x /usr/bin/pacman ]]; then hint=',"Per installare chage: sudo pacman -S --needed shadow"'; elif [[ -x /usr/bin/dnf ]]; then hint=',"Per installare chage: sudo dnf install shadow-utils"'; fi
+  printf '{"id":"%s","status":"WARN","summary":"Non è possibile leggere la scadenza della password dell’utente corrente","details":["Comando richiesto: /usr/bin/chage e account locale leggibile"%s]}' "$id" "$hint"
   exit 0
 fi
 aging=$(/usr/bin/env LC_ALL=C /usr/bin/chage -l "$user" 2>/dev/null) || {

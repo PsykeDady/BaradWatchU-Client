@@ -1,9 +1,10 @@
 #!/usr/bin/bash
-# REQ-007 — automatic screen lock (KDE Plasma 6 on Wayland).
+# REQ-007 — automatic screen lock: KDE Plasma 6 on Wayland here, GNOME Shell in gnome.sh.
 # Criterion (REQUIREMENTS SEC-007): Autolock=true, Timeout <= maxTimeoutMinutes (5),
 # LockGrace <= maxLockGraceSeconds (0: password required immediately), LockOnResume=true.
 set -u -o pipefail
 id=REQ-007
+dir=${BASH_SOURCE[0]%/*}
 input=''
 [[ -t 0 ]] || input=$(/usr/bin/cat 2>/dev/null || true)
 read -r max_timeout max_grace <<<"$(printf '%s' "$input" | /usr/bin/python3 -c '
@@ -22,10 +23,11 @@ if [[ ! $max_timeout =~ ^[0-9]+$ || ! $max_grace =~ ^[0-9]+$ ]] || ((max_timeout
 fi
 desktop="${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}"
 if [[ $desktop != *KDE* && -z ${KDE_SESSION_VERSION:-} ]] && ! /usr/bin/pgrep -u "$(/usr/bin/id -u)" -x kwin_wayland >/dev/null 2>&1; then
+  if /usr/bin/pgrep -u "$(/usr/bin/id -u)" -x gnome-shell >/dev/null 2>&1; then exec "$dir/gnome.sh" "$max_timeout" "$max_grace"; fi
   if [[ -n ${XDG_SESSION_TYPE:-} && ${XDG_SESSION_TYPE} != wayland ]]; then
-    printf '{"id":"%s","status":"NOT_APPLICABLE","summary":"La sessione grafica attiva non è Plasma Wayland","details":["session-type=%s"]}' "$id" "$XDG_SESSION_TYPE"
+    printf '{"id":"%s","status":"NOT_APPLICABLE","summary":"La sessione grafica attiva non è Plasma Wayland o GNOME","details":["session-type=%s"]}' "$id" "$XDG_SESSION_TYPE"
   else
-    printf '{"id":"%s","status":"WARN","summary":"Non è stato possibile identificare la sessione Plasma attiva","details":["XDG_CURRENT_DESKTOP, KDE_SESSION_VERSION e processo kwin_wayland non disponibili"]}' "$id"
+    printf '{"id":"%s","status":"WARN","summary":"Non è stato possibile identificare una sessione Plasma o GNOME attiva","details":["XDG_CURRENT_DESKTOP, KDE_SESSION_VERSION e processi kwin_wayland e gnome-shell non disponibili"]}' "$id"
   fi
   exit 0
 fi
@@ -34,7 +36,9 @@ if [[ ${XDG_SESSION_TYPE:-} == x11 || -z ${WAYLAND_DISPLAY:-} && -n ${DISPLAY:-}
   exit 0
 fi
 if [[ ! -x /usr/bin/kreadconfig6 ]]; then
-  printf '{"id":"%s","status":"WARN","summary":"Plasma è rilevato, ma kreadconfig6 non è disponibile per leggere il blocco schermo","details":["Comando richiesto: /usr/bin/kreadconfig6","Per abilitarlo su Arch: sudo pacman -S --needed kconfig"]}' "$id"
+  hint=''
+  if [[ -x /usr/bin/pacman ]]; then hint=',"Per installarlo: sudo pacman -S --needed kconfig"'; elif [[ -x /usr/bin/dnf ]]; then hint=',"Per installarlo: sudo dnf install kf6-kconfig"'; fi
+  printf '{"id":"%s","status":"WARN","summary":"Plasma è rilevato, ma kreadconfig6 non è disponibile per leggere il blocco schermo","details":["Comando richiesto: /usr/bin/kreadconfig6"%s]}' "$id" "$hint"
   exit 0
 fi
 # Defaults are Plasma 6 defaults, used when kscreenlockerrc does not set the key.

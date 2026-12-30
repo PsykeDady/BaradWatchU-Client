@@ -18,6 +18,10 @@ notify-rust = "4.18"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Already used by tray-icon and notify-rust; used directly to ask whether the desktop shows icons.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 # Windows and macOS need a native event loop on the main thread for the tray icon.
 tao = "0.37"
