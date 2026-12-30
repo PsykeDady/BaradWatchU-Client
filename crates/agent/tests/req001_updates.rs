@@ -1,10 +1,10 @@
-// REQ-001 on Linux: distribution selection and the pacman/dnf scripts, with fake tools.
+// REQ-001 on Linux: distribution selection and the pacman/dnf/apt scripts, with fake tools.
 #![cfg(target_os = "linux")]
 
 use serde_json::Value;
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 
-const SCRIPTS: [(&str, &str); 3] = [
+const SCRIPTS: [(&str, &str); 4] = [
     (
         "check.sh",
         include_str!("../../../catalog/checks/REQ-001/check.sh"),
@@ -16,6 +16,10 @@ const SCRIPTS: [(&str, &str); 3] = [
     (
         "dnf.sh",
         include_str!("../../../catalog/checks/REQ-001/dnf.sh"),
+    ),
+    (
+        "apt.sh",
+        include_str!("../../../catalog/checks/REQ-001/apt.sh"),
     ),
 ];
 const FEDORA: &str = "NAME=\"Fedora Linux\"\nID=fedora\n";
@@ -36,6 +40,9 @@ impl Fixture {
                 ("/etc/os-release", "os-release"),
                 ("/run/ostree-booted", "ostree-booted"),
                 ("/usr/bin/dnf", "dnf"),
+                ("/usr/bin/apt-get", "apt-get"),
+                ("/var/lib/apt/lists", "system-lists"),
+                ("/var/tmp/", ""),
                 ("/usr/bin/checkupdates", "checkupdates"),
                 ("/var/log/pacman.log", "pacman.log"),
             ] {
@@ -118,11 +125,51 @@ fn derivatives_follow_id_like_and_unknown_distributions_warn() {
     rhel.fake("dnf", "", 0);
     assert_eq!(rhel.run().0, "PASS");
 
-    let debian = Fixture::new("debian", "ID=debian\n");
-    let (status, text) = debian.run();
+    let suse = Fixture::new("suse", "ID=\"opensuse-leap\"\nID_LIKE=\"suse opensuse\"\n");
+    let (status, text) = suse.run();
     assert_eq!(status, "WARN");
-    assert!(text.contains("Distribuzione rilevata: debian"), "{text}");
+    assert!(
+        text.contains("Distribuzione rilevata: opensuse-leap"),
+        "{text}"
+    );
     assert_no_arch_hints(&text);
+}
+
+#[test]
+fn debian_family_reports_apt_results_and_leaves_no_files() {
+    const PLAN: &str = "Inst libibus-1.0-5 [1.5.34-1ubuntu3] (1.5.34-1ubuntu3.1 Ubuntu:26.10/stonking-updates [amd64])\\nInst linux-image-new (7.0 Ubuntu:26.10/stonking-updates [amd64])\\nConf libibus-1.0-5 (1.5.34-1ubuntu3.1 Ubuntu:26.10/stonking-updates [amd64])\\n";
+    for (name, os_release) in [
+        ("debian", "ID=debian\n"),
+        ("ubuntu", "ID=ubuntu\nID_LIKE=debian\n"),
+        ("mint", "ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n"),
+    ] {
+        let fixture = Fixture::new(name, os_release);
+        let (status, text) = fixture.run();
+        assert_eq!(status, "WARN", "apt-get missing");
+        assert!(text.contains("apt-get"), "{text}");
+
+        // Pending updates are certain even when a mirror fails; their absence is not.
+        for (update, plan, simulate, expected) in [
+            (0, PLAN, 0, "FAIL"),
+            (100, PLAN, 0, "FAIL"),
+            (0, "", 0, "PASS"),
+            (100, "", 0, "WARN"),
+            (0, "", 100, "WARN"),
+        ] {
+            fixture.tool("apt-get", &format!("#!/usr/bin/bash\nif [[ ${{!#}} == update ]]; then exit {update}; fi\nprintf '{plan}'\nexit {simulate}\n"));
+            let (status, text) = fixture.run();
+            assert_eq!(status, expected, "update {update}, simulation {simulate}");
+            assert_no_arch_hints(&text);
+            if expected == "FAIL" {
+                assert!(text.contains("Sono disponibili 1 aggiornamenti"), "{text}");
+            }
+        }
+        let leftovers = fs::read_dir(&fixture.0)
+            .unwrap()
+            .filter(|entry| entry.as_ref().unwrap().path().is_dir())
+            .count();
+        assert_eq!(leftovers, 0, "temporary directory not removed");
+    }
 }
 
 #[test]

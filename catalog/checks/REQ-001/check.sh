@@ -9,5 +9,6 @@ distribution=$(os_value ID)
 case " $distribution $(os_value ID_LIKE) " in
   *' arch '*) exec "$dir/pacman.sh";;
   *' fedora '*|*' rhel '*) exec "$dir/dnf.sh";;
+  *' debian '*|*' ubuntu '*) exec "$dir/apt.sh";;
 esac
-printf '{"id":"%s","status":"WARN","summary":"Controllo degli aggiornamenti non disponibile per questa distribuzione","details":["Distribuzione rilevata: %s","Distribuzioni supportate: Arch Linux, Fedora e derivate"]}' "$id" "${distribution:-sconosciuta}"
+printf '{"id":"%s","status":"WARN","summary":"Controllo degli aggiornamenti non disponibile per questa distribuzione","details":["Distribuzione rilevata: %s","Distribuzioni supportate: Arch Linux, Fedora, Debian, Ubuntu e derivate"]}' "$id" "${distribution:-sconosciuta}"

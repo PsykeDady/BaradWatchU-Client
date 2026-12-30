@@ -7,7 +7,7 @@
   "enabled": true,
   "toolPath": "./check.sh",
   "arguments": [],
-  "expectedSha256": "d3ec175a69cc65fe609c5563d1d1d943d48ae0a3beab6dbe33195ed514e185a6",
+  "expectedSha256": "ee470a16ed0e08e0cb54d18f08a38179eacf72d9bbcedb06009d8c738950641a",
   "version": 1,
   "timeoutSeconds": 90,
   "parameters": {},
