@@ -530,13 +530,32 @@ except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
     raise SystemExit(1)
 ' "$1"
 }
+# The build cache belongs to one source folder. After the project is moved, or when another copy
+# built this version, offer to delete the earlier build instead of only refusing it.
+discard_foreign_cache() {
+    local m="$BUILD_DIR/.baradwatchu-build" source state answer='' where=''
+    [[ $(mvget product "$m") == client ]] || fail "$BUILD_DIR is the build folder of another BaradWatchU product; choose another one with --build-dir=DIR"
+    source=$(mvget source "$m"); state=$(mvget state "$m")
+    [[ "$source" != "$ROOT" ]] || return 0
+    case "$ROOT/" in "$BUILD_DIR/"*) fail "the build folder $BUILD_DIR contains the source tree; choose another one with --build-dir=DIR";; esac
+    [[ -d "$source" ]] || where=' (no longer exists: project moved or deleted?)'
+    [[ "$state" == complete ]] || state='incomplete (interrupted or failed)'
+    printf '\nA previous build was made from a different source folder and cannot be reused.\n'
+    printf '  Build folder:     %s\n  Its source:       %s%s\n  Current source:   %s\n  Previous build:   %s\n' "$BUILD_DIR" "${source:-unknown}" "$where" "$ROOT" "$state"
+    printf 'Deleting it removes compiled files only; sources, settings and installed files are kept.\n'
+    if [[ -t 0 ]]; then read -r -p 'Delete the previous installation attempt and continue? [y/N] ' answer || answer=''; fi
+    [[ "$answer" =~ ^[Yy]([Ee][Ss])?$ ]] || fail "previous build kept, nothing was installed. To continue, run again and answer y, delete $BUILD_DIR yourself, or choose another folder with --build-dir=DIR"
+    find "$BUILD_DIR" -depth -delete || fail "could not delete $BUILD_DIR completely; delete it yourself, then run again"
+    mkdir -p -- "$BUILD_DIR"
+    echo 'Previous build deleted; building from scratch.'
+}
 prepare_cache() {
     local m="$BUILD_DIR/.baradwatchu-build" found
     if [[ -e "$BUILD_DIR" ]]; then
         [[ -d "$BUILD_DIR" && ! -L "$BUILD_DIR" ]] || fail 'build dir must be a real directory'
         if [[ -e "$m" ]]; then
             [[ -f "$m" && ! -L "$m" && $(sed -n '1p' "$m") =~ ^BaradWatchU\ build\ marker\ v[12]$ ]] || fail 'unrecognized build marker'
-            [[ $(mvget product "$m") == client && $(mvget source "$m") == "$ROOT" ]] || fail 'build dir is marked for another source/product'
+            discard_foreign_cache
         else
             found=$(find "$BUILD_DIR" -mindepth 1 -print -quit); [[ -z "$found" ]] || fail 'refusing non-empty, unmarked build directory'
         fi

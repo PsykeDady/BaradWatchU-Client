@@ -145,6 +145,10 @@ fn screen_lock_fixture() -> Fixture {
                 "gnome.sh",
                 include_str!("../../../catalog/checks/REQ-007/gnome.sh"),
             ),
+            (
+                "cinnamon.sh",
+                include_str!("../../../catalog/checks/REQ-007/cinnamon.sh"),
+            ),
         ],
         &replacements,
     );
@@ -264,6 +268,70 @@ fn gnome_screen_lock_follows_the_same_thresholds() {
         assert!(summary(&result).contains(expected), "{result}");
     }
     assert_eq!(run(&[("GS_idle_delay", "")], None)["status"], "WARN");
+    let relaxed = run(
+        &[
+            ("GS_idle_delay", "uint32 600"),
+            ("GS_lock_delay", "uint32 5"),
+        ],
+        Some(serde_json::json!({"maxTimeoutMinutes": 10, "maxLockGraceSeconds": 5})),
+    );
+    assert_eq!(relaxed["status"], "PASS", "{relaxed}");
+
+    fs::remove_file(fixture.path("bin/gsettings")).unwrap();
+    assert_eq!(run(&[], None)["status"], "WARN");
+}
+
+#[test]
+fn cinnamon_screen_lock_follows_the_same_thresholds() {
+    let fixture = screen_lock_fixture();
+    // Answers only for org.cinnamon schemas: the org.gnome ones must not be read.
+    fixture.executable(
+        "bin/gsettings",
+        "#!/usr/bin/bash\n[[ $2 == org.cinnamon.* ]] || exit 1\nvar=GS_${3//-/_}\n[[ -n ${!var:-} ]] || exit 1\nprintf '%s\\n' \"${!var}\"\n",
+    );
+    let run = |changes: &[(&str, &str)], parameters: Option<Value>| {
+        let mut env = vec![
+            ("XDG_CURRENT_DESKTOP", "X-Cinnamon"),
+            ("XDG_SESSION_TYPE", "x11"),
+            ("RUNNING", "cinnamon"),
+            ("GS_idle_delay", "uint32 300"),
+            ("GS_lock_enabled", "true"),
+            ("GS_lock_delay", "uint32 0"),
+            ("GS_lock_on_suspend", "true"),
+            ("GS_disable_lock_screen", "false"),
+            ("GS_custom_screensaver_command", "''"),
+        ];
+        env.extend_from_slice(changes);
+        fixture.run(&env, parameters)
+    };
+    let compliant = run(&[], None);
+    assert_eq!(compliant["status"], "PASS", "{compliant}");
+    // The scheduled audit has no desktop variables.
+    let scheduled = run(
+        &[("XDG_CURRENT_DESKTOP", ""), ("XDG_SESSION_TYPE", "")],
+        None,
+    );
+    assert_eq!(scheduled["status"], "PASS", "{scheduled}");
+
+    for (key, value, expected) in [
+        ("GS_idle_delay", "uint32 0", "Mai"),
+        ("GS_idle_delay", "uint32 900", "900 secondi"),
+        ("GS_lock_enabled", "false", "disattivato"),
+        ("GS_lock_delay", "uint32 30", "30 secondi"),
+        ("GS_disable_lock_screen", "true", "vietato"),
+        ("GS_lock_on_suspend", "false", "sospensione"),
+    ] {
+        let result = run(&[(key, value)], None);
+        assert_eq!(result["status"], "FAIL", "{key}={value}: {result}");
+        assert!(summary(&result).contains(expected), "{result}");
+    }
+    assert_eq!(run(&[("GS_idle_delay", "")], None)["status"], "WARN");
+    assert_eq!(run(&[("GS_lock_on_suspend", "")], None)["status"], "WARN");
+    // Only X11 honours an external locker.
+    let custom = ("GS_custom_screensaver_command", "'xsecurelock'");
+    assert_eq!(run(&[custom], None)["status"], "WARN");
+    let wayland = run(&[custom, ("XDG_SESSION_TYPE", "wayland")], None);
+    assert_eq!(wayland["status"], "PASS", "{wayland}");
     let relaxed = run(
         &[
             ("GS_idle_delay", "uint32 600"),

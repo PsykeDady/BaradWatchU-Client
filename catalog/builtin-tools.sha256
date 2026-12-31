@@ -24,8 +24,9 @@ REQ-006 linux catalog/checks/REQ-006/configuration.json f4b0378d48b33cb8e4872666
 REQ-006 linux catalog/checks/REQ-006/cryfs.sh e7a254eda67f8d63ac0c94c91d600dddb538d85dced5a431939f31ef376b98e6
 REQ-006 linux catalog/checks/REQ-006/ecryptfs.sh e1611b1668bcc0add77460e314120a47f905959e22b8da14aa3cfb99d4e1b078
 REQ-006 linux catalog/checks/REQ-006/luks.sh c22a8470579a8b4d45899de6a79da7761d126a764e374fd9026a832f639dd27a
-REQ-007 linux catalog/checks/REQ-007/check.sh 2bd7290715babcae9d4a16bb5ff1d7dfff77740ee1e523a4209fe703df1972fb
-REQ-007 linux catalog/checks/REQ-007/configuration.json 37d9637126c01b1724c3a75f4c3ddd52a84fc45f7d2689c757ae126c9da7959d
+REQ-007 linux catalog/checks/REQ-007/check.sh ee077436c17d869fad9ad158b004d1de1abb53a1bf4a42e7a462c2440836145c
+REQ-007 linux catalog/checks/REQ-007/cinnamon.sh 43396b184a7dcc9f368f6bd662704321668b9c36cbfc54361354e810b33c06b6
+REQ-007 linux catalog/checks/REQ-007/configuration.json 76a80795815ed2a2604c1fee1c47607ca318b6067f7c2e7853daaf673c42559e
 REQ-007 linux catalog/checks/REQ-007/gnome.sh 94cd95ce2d165851ea414066887a17d0fb5f853704a60d8373334888ad7f9c8b
 REQ-008 linux catalog/checks/REQ-008/check.sh b9a64bdc804d5c5b38954227854dce866a8fb108448c38199131614245c0b202
 REQ-008 linux catalog/checks/REQ-008/configuration.json 1a6977a5e1de3b555ff024ab1ff4662da4ac3b8b4df530e9fd10dbcb7b0a7c52
