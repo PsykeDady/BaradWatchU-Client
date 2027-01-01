@@ -5099,6 +5099,23 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
+    fn shipped_encryption_requirement_is_provider_based_with_empty_accepted_list() {
+        let _env = TestEnv::new("req006-providers");
+        let requirement = find(&catalog().unwrap(), "REQ-006");
+        let ids = requirement
+            .providers
+            .iter()
+            .map(|provider| provider.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, ["cryfs", "ecryptfs", "luks"]);
+        assert_eq!(
+            requirement.parameters["acceptedProviders"],
+            serde_json::json!([])
+        );
+    }
+
+    #[test]
     fn shipped_antivirus_requirement_is_provider_based_with_empty_accepted_list() {
         let _env = TestEnv::new("req002-providers");
         let requirement = find(&catalog().unwrap(), "REQ-002");

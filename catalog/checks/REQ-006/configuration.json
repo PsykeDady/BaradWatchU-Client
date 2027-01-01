@@ -2,13 +2,30 @@
   "schemaVersion": "baradwatchu.custom-checks.v1",
   "id": "REQ-006",
   "name": "Cifratura dei dati",
-  "description": "Rileva i metodi di cifratura supportati: LUKS e eCryptfs.",
+  "description": "Verifica che un metodo di cifratura supportato (LUKS, eCryptfs o CryFS) sia attivo; acceptedProviders rende obbligatori i metodi elencati.",
   "priority": "HIGHEST",
   "enabled": true,
-  "toolPath": "./check.sh",
   "arguments": [],
-  "expectedSha256": "4b0b20970976b83a63902b692a3c3cd29a9bbe357871fd03a3779d5f08d0c2cc",
-  "version": 1,
-  "parameters": {},
+  "version": 2,
+  "parameters": {
+    "acceptedProviders": []
+  },
+  "providers": {
+    "luks": {
+      "name": "LUKS/dm-crypt",
+      "toolPath": "./providers/luks.sh",
+      "parameters": {}
+    },
+    "ecryptfs": {
+      "name": "eCryptfs",
+      "toolPath": "./providers/ecryptfs.sh",
+      "parameters": {}
+    },
+    "cryfs": {
+      "name": "CryFS",
+      "toolPath": "./providers/cryfs.sh",
+      "parameters": {}
+    }
+  },
   "overrideBuiltinId": null
 }

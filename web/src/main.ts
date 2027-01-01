@@ -39,7 +39,8 @@ interface ServerCandidate { serverId: string; name: string; algorithm: string; p
 interface UiMessages { language: 'system' | 'italian' | 'english'; effectiveLanguage: string; messages: Record<string, string>; }
 
 const TOKEN_KEY = 'bwu-session-token';
-interface EndpointDraft { host: string; port: string; }
+/** Address fields of one Server; `edited` marks text typed by the user and not yet applied. */
+interface EndpointDraft { host: string; port: string; edited?: boolean; }
 /** Default port of the Server tunnel listener (docs/remote-protocol.md). */
 const DEFAULT_TUNNEL_PORT = '7445';
 /** Splits host, host:port, [IPv6]:port or a URL; a bare IPv6 address has no port. */
@@ -354,10 +355,10 @@ const SEVERITY: Record<string, number> = { ERROR: 0, FAIL: 1, WARN: 2, PENDING: 
         <section class="form-panel" *ngFor="let server of trustedConnectionServers"><div class="form-head"><h2>{{server.name}}</h2><span class="tag" [class.success]="serverConnection(server.serverId)?.connected" [class.muted]="!serverConnection(server.serverId)?.connected">{{t(serverConnection(server.serverId)?.connected ? 'ui.connections.connected' : 'ui.connections.disconnected')}}</span></div><p><code>{{server.serverId}}</code></p>
           <div class="endpoint" *ngIf="connectionDraft(server.serverId) as draft">
             <label class="endpoint-host"><span>{{ t('ui.connections.address') }}</span>
-              <input [value]="draft.host" (input)="draft.host = inputValue($event)" (change)="normalizeConnection(draft)" placeholder="server.example.org" autocomplete="off" autocapitalize="off" spellcheck="false" [disabled]="saving"></label>
+              <input [value]="draft.host" (input)="draft.host = inputValue($event); draft.edited = true" (change)="normalizeConnection(draft)" placeholder="server.example.org" autocomplete="off" autocapitalize="off" spellcheck="false" [disabled]="saving"></label>
             <label class="endpoint-port"><span>{{ t('ui.connections.port') }}</span>
-              <input [value]="draft.port" (input)="draft.port = inputValue($event)" (change)="normalizeConnection(draft)" inputmode="numeric" maxlength="5" autocomplete="off" [placeholder]="defaultTunnelPort" [class.invalid]="!validPort(draft.port)" [attr.aria-invalid]="!validPort(draft.port)" [disabled]="saving"></label>
-            <button class="button secondary endpoint-reset" type="button" (click)="draft.port = defaultTunnelPort" [disabled]="saving || draft.port === defaultTunnelPort">{{ t('ui.connections.port_reset').replace('{port}', defaultTunnelPort) }}</button>
+              <input [value]="draft.port" (input)="draft.port = inputValue($event); draft.edited = true" (change)="normalizeConnection(draft)" inputmode="numeric" maxlength="5" autocomplete="off" [placeholder]="defaultTunnelPort" [class.invalid]="!validPort(draft.port)" [attr.aria-invalid]="!validPort(draft.port)" [disabled]="saving"></label>
+            <button class="button secondary endpoint-reset" type="button" (click)="draft.port = defaultTunnelPort; draft.edited = true" [disabled]="saving || draft.port === defaultTunnelPort">{{ t('ui.connections.port_reset').replace('{port}', defaultTunnelPort) }}</button>
             <p *ngIf="!validPort(draft.port)" class="endpoint-error" role="alert">{{ t('ui.connections.port_invalid') }}</p>
           </div>
           <p *ngIf="serverConnection(server.serverId)?.error" class="problem">{{serverConnection(server.serverId)?.error}}</p><div class="settings-row"><button class="button secondary small" type="button" (click)="changeConnection(server.serverId,'start')" [disabled]="saving || !remoteStatus?.service?.registered || !connectionAddress(server.serverId)">{{t('ui.connections.start')}}</button><button class="button secondary small" type="button" (click)="changeConnection(server.serverId,'stop')" [disabled]="saving || !serverConnection(server.serverId)?.enabled">{{t('ui.connections.stop')}}</button><button class="button secondary small" type="button" (click)="changeConnection(server.serverId,'refresh')" [disabled]="saving || !remoteStatus?.service?.registered || !connectionAddress(server.serverId)">{{t('ui.connections.repair')}}</button></div></section>
@@ -894,7 +895,17 @@ class AppComponent implements OnInit {
   }
 
   async loadConfiguration(): Promise<void> { this.configuration = await this.request<ConfigurationView>('/api/configuration'); }
-  async loadRemoteStatus(): Promise<void> { this.remoteStatus = await this.request<RemoteStatus>('/api/remote/status'); for (const connection of this.remoteStatus.service?.connections ?? []) if (!(connection.serverId in this.connectionDrafts)) this.connectionDrafts[connection.serverId] = splitEndpoint(connection.endpoint); }
+  async loadRemoteStatus(): Promise<void> { this.remoteStatus = await this.request<RemoteStatus>('/api/remote/status'); this.showSavedAddresses(); }
+  /**
+   * Fills the address fields with the addresses saved by the service. The fields can be drawn before
+   * the service answers (slow reply, restart during an update), so only text typed by the user is kept.
+   */
+  private showSavedAddresses(): void {
+    for (const { serverId, endpoint } of this.remoteStatus?.service?.connections ?? []) {
+      const draft = this.connectionDraft(serverId);
+      if (!draft.edited) Object.assign(draft, splitEndpoint(endpoint));
+    }
+  }
   async loadConnections(): Promise<void> { await Promise.all([this.loadIdentity(), this.loadRemoteStatus()]); }
   get trustedConnectionServers(): TrustedServer[] { return this.identity?.trust.servers.filter(server => server.status === 'TRUSTED') ?? []; }
   serverConnection(serverId: string): ServerConnection | undefined { return this.remoteStatus?.service?.connections.find(connection => connection.serverId === serverId); }
@@ -908,7 +919,7 @@ class AppComponent implements OnInit {
     if (!host || !this.validPort(port)) return '';
     return `${host.includes(':') ? `[${host}]` : host}:${port}`;
   }
-  async changeConnection(serverId: string, action: 'start' | 'stop' | 'refresh'): Promise<void> { this.saving = true; this.connectionError = ''; try { this.remoteStatus = await this.request<RemoteStatus>('/api/remote/connection', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ serverId, action, endpoint: action === 'stop' ? undefined : this.connectionAddress(serverId) }) }); } catch (error: unknown) { this.connectionError = this.errorText(error); } finally { this.saving = false; } }
+  async changeConnection(serverId: string, action: 'start' | 'stop' | 'refresh'): Promise<void> { this.saving = true; this.connectionError = ''; try { this.remoteStatus = await this.request<RemoteStatus>('/api/remote/connection', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ serverId, action, endpoint: action === 'stop' ? undefined : this.connectionAddress(serverId) }) }); if (action !== 'stop') this.connectionDraft(serverId).edited = false; this.showSavedAddresses(); } catch (error: unknown) { this.connectionError = this.errorText(error); } finally { this.saving = false; } }
   async setRemoteRegistration(enabled: boolean): Promise<void> { this.saving = true; this.remoteError = ''; try { this.remoteStatus = await this.request<RemoteStatus>('/api/remote/registration', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }) }); this.flash(this.t(enabled ? 'ui.remote.enabled' : 'ui.remote.disabled')); } catch (error: unknown) { this.remoteError = this.errorText(error); await this.loadRemoteStatus().catch(() => undefined); } finally { this.saving = false; } }
   async loadUiMessages(): Promise<void> {
     this.uiMessages = await this.request<UiMessages>('/api/messages');

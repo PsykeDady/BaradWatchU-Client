@@ -1046,7 +1046,7 @@
     },
     "REQ-006": {
       "name": "Data encryption",
-      "description": "Detects supported encryption methods: LUKS and eCryptfs.",
+      "description": "Checks that a supported encryption method (providers: LUKS, eCryptfs, CryFS) is active. With an empty acceptedProviders one compliant provider is enough; listed providers become mandatory.",
       "windows_description": "Checks that BitLocker protects the system drive and the other fixed drives.",
       "macos_description": "Checks that FileVault is on for the startup volume."
     },

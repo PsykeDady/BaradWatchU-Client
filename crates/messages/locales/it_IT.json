@@ -1046,7 +1046,7 @@
     },
     "REQ-006": {
       "name": "Cifratura dei dati",
-      "description": "Rileva i metodi di cifratura supportati: LUKS e eCryptfs.",
+      "description": "Verifica che un metodo di cifratura supportato (provider: LUKS, eCryptfs, CryFS) sia attivo. Con acceptedProviders vuoto basta un provider conforme; i provider elencati diventano obbligatori.",
       "windows_description": "Verifica che BitLocker protegga l’unità di sistema e le altre unità fisse.",
       "macos_description": "Verifica che FileVault sia attivo sul volume di avvio."
     },

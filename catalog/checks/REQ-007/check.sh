@@ -1,6 +1,6 @@
 #!/usr/bin/bash
 # REQ-007 — automatic screen lock: KDE Plasma 6 on Wayland here, GNOME Shell in gnome.sh,
-# Cinnamon in cinnamon.sh.
+# Cinnamon in cinnamon.sh, Cutefish in cutefish.sh.
 # Criterion (REQUIREMENTS SEC-007): Autolock=true, Timeout <= maxTimeoutMinutes (5),
 # LockGrace <= maxLockGraceSeconds (0: password required immediately), LockOnResume=true.
 set -u -o pipefail
@@ -26,10 +26,12 @@ desktop="${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}"
 if [[ $desktop != *KDE* && -z ${KDE_SESSION_VERSION:-} ]] && ! /usr/bin/pgrep -u "$(/usr/bin/id -u)" -x kwin_wayland >/dev/null 2>&1; then
   if /usr/bin/pgrep -u "$(/usr/bin/id -u)" -x gnome-shell >/dev/null 2>&1; then exec "$dir/gnome.sh" "$max_timeout" "$max_grace"; fi
   if /usr/bin/pgrep -u "$(/usr/bin/id -u)" -x cinnamon >/dev/null 2>&1; then exec "$dir/cinnamon.sh" "$max_timeout" "$max_grace"; fi
+  # The kernel keeps 15 characters of a process name: this is cutefish-compositor.
+  if /usr/bin/pgrep -u "$(/usr/bin/id -u)" -x cutefish-compos >/dev/null 2>&1; then exec "$dir/cutefish.sh" "$max_timeout" "$max_grace"; fi
   if [[ -n ${XDG_SESSION_TYPE:-} && ${XDG_SESSION_TYPE} != wayland ]]; then
-    printf '{"id":"%s","status":"NOT_APPLICABLE","summary":"La sessione grafica attiva non è Plasma Wayland, GNOME o Cinnamon","details":["session-type=%s"]}' "$id" "$XDG_SESSION_TYPE"
+    printf '{"id":"%s","status":"NOT_APPLICABLE","summary":"La sessione grafica attiva non è Plasma Wayland, GNOME, Cinnamon o Cutefish","details":["session-type=%s"]}' "$id" "$XDG_SESSION_TYPE"
   else
-    printf '{"id":"%s","status":"WARN","summary":"Non è stato possibile identificare una sessione Plasma, GNOME o Cinnamon attiva","details":["XDG_CURRENT_DESKTOP, KDE_SESSION_VERSION e processi kwin_wayland, gnome-shell e cinnamon non disponibili"]}' "$id"
+    printf '{"id":"%s","status":"WARN","summary":"Non è stato possibile identificare una sessione Plasma, GNOME, Cinnamon o Cutefish attiva","details":["XDG_CURRENT_DESKTOP, KDE_SESSION_VERSION e processi kwin_wayland, gnome-shell, cinnamon e cutefish-compositor non disponibili"]}' "$id"
   fi
   exit 0
 fi

@@ -7,7 +7,7 @@
   "enabled": true,
   "toolPath": "./check.sh",
   "arguments": [],
-  "expectedSha256": "75096519e1a39437e64a1b5654f5cf69f4b2444fa582e7192fbf088e828f244d",
+  "expectedSha256": "45438e76b99940c6cebddcba49385dfd882c6d17c4d2a6c43e7f93a70e01fdae",
   "version": 1,
   "parameters": {},
   "overrideBuiltinId": null

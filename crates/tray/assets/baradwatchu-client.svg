@@ -1,18 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
   <!-- The burning eye of the dashboard (.brand-mark in web/src/styles.css) on its dark disc. -->
+  <!-- Gradients need explicit user space coordinates: Skia (Cutefish) paints radial gradients in
+       bounding box units black. Each transform is the centre and radii of the shape it fills. -->
   <defs>
-    <radialGradient id="glow">
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(64 64) scale(60 60)">
       <stop offset="0" stop-color="#ff7828" stop-opacity=".35"/>
       <stop offset=".7" stop-color="#ff7828" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="iris">
+    <radialGradient id="iris" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(64 64) scale(55 38)">
       <stop offset="0" stop-color="#ffe3a1"/>
       <stop offset=".3" stop-color="#ffb04a"/>
       <stop offset=".62" stop-color="#ec5a1f"/>
       <stop offset=".88" stop-color="#7a1f0a"/>
       <stop offset="1" stop-color="#7a1f0a" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="shade">
+    <radialGradient id="shade" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(64 48) scale(10 29)">
       <stop offset=".55" stop-color="#000" stop-opacity=".6"/>
       <stop offset="1" stop-color="#000" stop-opacity="0"/>
     </radialGradient>

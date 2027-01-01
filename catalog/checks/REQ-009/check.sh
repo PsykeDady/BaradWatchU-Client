@@ -2,10 +2,14 @@
 # shellcheck disable=SC1112
 set -u -o pipefail
 id=REQ-009
-efi=/sys/firmware/efi/efivars
+# PASS: Secure Boot on, SetupMode off. FAIL: Secure Boot known to be off or absent (legacy BIOS
+# boot, or UEFI firmware without the variable). WARN: state exists but cannot be read.
+firmware=/sys/firmware
+efi=$firmware/efi/efivars
 guid=8be4df61-93ca-11d2-aa0d-00e098032b8c
 secure=unknown
 setup=unknown
+boot=unknown
 details=()
 
 read_efi_value() {
@@ -14,7 +18,7 @@ read_efi_value() {
   [[ $name == SetupMode ]] && variable=setup
   if [[ ! -e $file ]]; then
     printf -v "$variable" '%s' unknown
-    details+=("EFI $name: variabile assente; sistema non avviato in UEFI o firmware non la espone")
+    details+=("EFI $name: variabile assente")
     return
   fi
   if [[ ! -r $file ]]; then
@@ -35,11 +39,32 @@ read_efi_value() {
   fi
 }
 
-read_efi_value SecureBoot
-read_efi_value SetupMode
+# The kernel creates $firmware/efi on every UEFI boot, and only then.
+if [[ -d $firmware/efi ]]; then
+  boot=uefi
+  details+=("Modalità di avvio: UEFI ($firmware/efi presente)")
+  read_efi_value SecureBoot
+  read_efi_value SetupMode
+  # Other variables are listed but SecureBoot is not: the firmware does not implement it.
+  if [[ ! -e $efi/SecureBoot-$guid ]] && compgen -G "$efi/*-*" >/dev/null; then
+    secure=absent
+  fi
+elif [[ -d $firmware ]]; then
+  boot=legacy
+  details+=("Modalità di avvio: BIOS legacy ($firmware/efi assente); Secure Boot esiste solo in UEFI")
+else
+  details+=("Modalità di avvio non determinabile: $firmware assente")
+fi
 details+=("TPM2 comando: /usr/bin/systemd-analyze has-tpm2")
 if [[ -x /usr/bin/systemd-analyze ]]; then
   tpm_output=$(/usr/bin/systemd-analyze has-tpm2 2>&1); tpm_rc=$?
+  if ((tpm_rc == 0)); then
+    details+=("TPM2: presente e utilizzabile")
+  elif [[ $tpm_output == *-driver* ]]; then
+    details+=("TPM2: non utilizzabile, nessun dispositivo TPM2 rilevato dal kernel (dato informativo, non incide sull’esito)")
+  elif [[ $tpm_output == *+driver* ]]; then
+    details+=("TPM2: dispositivo presente, supporto di sistema incompleto (dato informativo, non incide sull’esito)")
+  fi
   details+=("TPM2 codice uscita: $tpm_rc" "TPM2 output: ${tpm_output:-<vuoto>}")
 else
   details+=("TPM2 non verificabile: systemd-analyze non installato; pacchetto Arch: systemd")
@@ -48,6 +73,12 @@ fi
 if [[ $secure == 1 && $setup == 0 ]]; then
   status=PASS
   summary='Il firmware riporta Secure Boot attivo e SetupMode disattivato'
+elif [[ $boot == legacy ]]; then
+  status=FAIL
+  summary='Sistema avviato in BIOS legacy: Secure Boot non attivo'
+elif [[ $secure == absent ]]; then
+  status=FAIL
+  summary='Il firmware UEFI non offre Secure Boot'
 elif [[ $secure == 0 || $setup == 1 ]]; then
   status=FAIL
   summary='Il firmware riporta Secure Boot disattivato oppure SetupMode attivo'

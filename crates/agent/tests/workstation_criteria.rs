@@ -149,6 +149,10 @@ fn screen_lock_fixture() -> Fixture {
                 "cinnamon.sh",
                 include_str!("../../../catalog/checks/REQ-007/cinnamon.sh"),
             ),
+            (
+                "cutefish.sh",
+                include_str!("../../../catalog/checks/REQ-007/cutefish.sh"),
+            ),
         ],
         &replacements,
     );
@@ -343,6 +347,59 @@ fn cinnamon_screen_lock_follows_the_same_thresholds() {
 
     fs::remove_file(fixture.path("bin/gsettings")).unwrap();
     assert_eq!(run(&[], None)["status"], "WARN");
+}
+
+#[test]
+fn cutefish_screen_lock_follows_the_same_thresholds() {
+    let fixture = screen_lock_fixture();
+    let home = fixture.path("home");
+    let config = home.join(".config/cutefish/services.conf");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let run = |content: &str, parameters: Option<Value>| {
+        fs::write(&config, content).unwrap();
+        let env = [
+            ("HOME", home.to_str().unwrap()),
+            ("XDG_CURRENT_DESKTOP", "Cutefish"),
+            ("XDG_SESSION_TYPE", "wayland"),
+            ("RUNNING", "cutefish-compos"),
+        ];
+        fixture.run(&env, parameters)
+    };
+    let compliant = run("[Power]\nACScreenOff=300\nBatteryScreenOff=120\n", None);
+    assert_eq!(compliant["status"], "PASS", "{compliant}");
+
+    for (content, expected) in [
+        ("[Power]\nACScreenOff=-1\nBatteryScreenOff=120\n", "Mai"),
+        (
+            "[Power]\nACScreenOff=300\nBatteryScreenOff=1200\n",
+            "batteria: inattività di 1200 secondi",
+        ),
+        // Cutefish defaults (AC 1200 s, battery 300 s); other groups are not read.
+        ("", "rete elettrica: inattività di 1200 secondi"),
+        ("[Other]\nACScreenOff=60\n", "1200 secondi"),
+    ] {
+        let result = run(content, None);
+        assert_eq!(result["status"], "FAIL", "{content}: {result}");
+        assert!(summary(&result).contains(expected), "{result}");
+    }
+    let unreadable = run("[Power]\nACScreenOff=a\"b\\\n", None);
+    assert_eq!(unreadable["status"], "WARN", "{unreadable}");
+    let relaxed = run(
+        "[Power]\nACScreenOff=600\n",
+        Some(serde_json::json!({"maxTimeoutMinutes": 10, "maxLockGraceSeconds": 0})),
+    );
+    assert_eq!(relaxed["status"], "PASS", "{relaxed}");
+
+    // No file at all: Cutefish uses its defaults. The scheduled audit has no desktop variables.
+    fs::remove_file(&config).unwrap();
+    let scheduled = fixture.run(
+        &[
+            ("HOME", home.to_str().unwrap()),
+            ("RUNNING", "cutefish-compos"),
+        ],
+        None,
+    );
+    assert_eq!(scheduled["status"], "FAIL", "{scheduled}");
 }
 
 #[test]
@@ -581,87 +638,67 @@ fn antivirus_requires_all_services_prevention_and_fresh_signatures() {
 
 // ---------------------------------------------------------------- REQ-006 encryption
 
-fn encryption_fixture() -> Fixture {
-    let fixture = Fixture::new("req006");
-    let lsblk = bin(&fixture, "lsblk");
-    let findmnt = bin(&fixture, "findmnt");
-    let cryfs = bin(&fixture, "cryfs");
-    let replacements = vec![
-        (lsblk.0.as_str(), lsblk.1.clone()),
-        (findmnt.0.as_str(), findmnt.1.clone()),
-        (cryfs.0.as_str(), cryfs.1.clone()),
-    ];
-    fixture.install(
-        &[
-            (
-                "check.sh",
-                include_str!("../../../catalog/checks/REQ-006/check.sh"),
-            ),
-            (
-                "luks.sh",
-                include_str!("../../../catalog/checks/REQ-006/luks.sh"),
-            ),
-            (
-                "ecryptfs.sh",
-                include_str!("../../../catalog/checks/REQ-006/ecryptfs.sh"),
-            ),
-            (
-                "cryfs.sh",
-                include_str!("../../../catalog/checks/REQ-006/cryfs.sh"),
-            ),
-        ],
-        &replacements,
-    );
+/// One REQ-006 provider with stub tools. Like the real findmnt, the stub exits 1 without output
+/// when no mount matches; FINDMNT=error simulates a real failure.
+fn encryption_fixture(provider: &str) -> Fixture {
+    let fixture = Fixture::new(&format!("req006-{provider}"));
+    let source = match provider {
+        "luks" => include_str!("../../../catalog/checks/REQ-006/providers/luks.sh"),
+        "ecryptfs" => include_str!("../../../catalog/checks/REQ-006/providers/ecryptfs.sh"),
+        _ => include_str!("../../../catalog/checks/REQ-006/providers/cryfs.sh"),
+    };
+    let tools = ["lsblk", "findmnt", "cryfs"].map(|name| bin(&fixture, name));
+    let replacements: Vec<(&str, PathBuf)> = tools
+        .iter()
+        .map(|(from, to)| (from.as_str(), to.clone()))
+        .collect();
+    fixture.install(&[("check.sh", source)], &replacements);
     fixture.executable(
         "bin/lsblk",
         "#!/usr/bin/bash\nprintf '%b' \"${LSBLK_TYPES:-disk\\npart\\n}\"\n",
     );
     fixture.executable(
         "bin/findmnt",
-        "#!/usr/bin/bash\ncase \"$*\" in *'-t ecryptfs'*) printf '%b' \"${ECRYPTFS:-}\";; *'-t fuse.cryfs'*) printf '%b' \"${CRYFS:-}\";; esac\n",
+        "#!/usr/bin/bash\nif [[ ${FINDMNT:-} == error ]]; then echo 'findmnt: cannot read' >&2; exit 1; fi\ncase \"$*\" in *'-t ecryptfs'*) out=${ECRYPTFS:-};; *'-t fuse.cryfs'*) out=${CRYFS:-};; esac\n[[ -n ${out:-} ]] || exit 1\nprintf '%b' \"$out\"\n",
     );
     fixture
 }
 
 #[test]
-fn encryption_accepts_luks_ecryptfs_home_or_cryfs_and_fails_without_any() {
-    let fixture = encryption_fixture();
-    let none = fixture.run(&[("HOME", "/home/alice")], None);
-    assert_eq!(none["status"], "FAIL", "{none}");
-
-    let luks = fixture.run(&[("LSBLK_TYPES", "disk\\npart\\ncrypt\\n")], None);
-    assert_eq!(luks["status"], "PASS");
-
-    let home = fixture.run(
-        &[("HOME", "/home/alice"), ("ECRYPTFS", "/home/alice\\n")],
-        None,
-    );
-    assert_eq!(home["status"], "PASS");
-    assert!(home["details"][1]
-        .as_str()
-        .unwrap()
-        .contains("home utente cifrata=yes"));
-
-    let other = fixture.run(
-        &[("HOME", "/home/alice"), ("ECRYPTFS", "/srv/data\\n")],
-        None,
-    );
-    assert!(other["details"][1]
-        .as_str()
-        .unwrap()
-        .contains("home utente cifrata=no"));
-
-    let cryfs = fixture.run(&[("CRYFS", "/home/alice/Vault\\n")], None);
-    assert_eq!(cryfs["status"], "PASS");
-    assert!(cryfs["details"][2]
-        .as_str()
-        .unwrap()
-        .contains("1 container CryFS"));
-
-    fs::remove_file(fixture.path("bin/findmnt")).unwrap();
+fn encryption_luks_provider_needs_an_active_crypt_device() {
+    let fixture = encryption_fixture("luks");
+    let active = fixture.run(&[("LSBLK_TYPES", "disk\\npart\\ncrypt\\n")], None);
+    assert_eq!(active["status"], "PASS", "{active}");
+    assert_eq!(fixture.run(&[], None)["status"], "FAIL");
     fs::remove_file(fixture.path("bin/lsblk")).unwrap();
-    let unknown = fixture.run(&[], None);
-    assert_eq!(unknown["status"], "WARN");
+    assert_eq!(fixture.run(&[], None)["status"], "WARN");
+}
+
+#[test]
+fn encryption_mount_providers_tell_no_mount_from_an_unreadable_state() {
+    for (provider, variable) in [("ecryptfs", "ECRYPTFS"), ("cryfs", "CRYFS")] {
+        let fixture = encryption_fixture(provider);
+        let mounted = fixture.run(&[(variable, "/home/alice\\n")], None);
+        assert_eq!(mounted["status"], "PASS", "{mounted}");
+        let none = fixture.run(&[], None);
+        assert_eq!(none["status"], "FAIL", "{none}");
+        let broken = fixture.run(&[("FINDMNT", "error")], None);
+        assert_eq!(broken["status"], "WARN", "{broken}");
+        fs::remove_file(fixture.path("bin/findmnt")).unwrap();
+        assert_eq!(fixture.run(&[], None)["status"], "WARN");
+    }
+}
+
+#[test]
+fn encryption_ecryptfs_provider_reports_whether_the_home_is_covered() {
+    let fixture = encryption_fixture("ecryptfs");
+    for (mount, expected) in [
+        ("/home/alice\\n", "Home utente cifrata=yes"),
+        ("/srv/data\\n", "Home utente cifrata=no"),
+    ] {
+        let result = fixture.run(&[("HOME", "/home/alice"), ("ECRYPTFS", mount)], None);
+        assert_eq!(result["details"][1], expected, "{result}");
+    }
 }
 
 // ------------------------------------------- REQ-002 provider Bitdefender GravityZone (Linux)
@@ -821,4 +858,63 @@ fn gravityzone_provider_never_passes_what_it_cannot_observe() {
     assert!(summary(&unprivileged).contains("root"));
     let unprivileged_off = run(&[("ACTIVE", "")], none);
     assert_eq!(unprivileged_off["status"], "FAIL");
+}
+
+// ---------------------------------------------------------------- REQ-009 secure boot
+
+#[test]
+fn secure_boot_absent_is_a_failure_and_unreadable_is_a_warning() {
+    const GUID: &str = "8be4df61-93ca-11d2-aa0d-00e098032b8c";
+    let fixture = Fixture::new("secure-boot");
+    fixture.executable(
+        "bin/systemd-analyze",
+        "#!/usr/bin/bash\nprintf 'partial\\n-firmware\\n-driver\\n+system\\n'\nexit 19\n",
+    );
+    let (analyze, analyze_stub) = bin(&fixture, "systemd-analyze");
+    fixture.install(
+        &[(
+            "check.sh",
+            include_str!("../../../catalog/checks/REQ-009/check.sh"),
+        )],
+        &[
+            ("/sys/firmware", fixture.path("firmware")),
+            (&analyze, analyze_stub),
+        ],
+    );
+    let variable = |name: &str, value: u8| {
+        fs::write(
+            fixture.path(&format!("firmware/efi/efivars/{name}-{GUID}")),
+            [6, 0, 0, 0, value],
+        )
+        .unwrap();
+    };
+
+    // No firmware information at all: unknown.
+    assert_eq!(fixture.run(&[], None)["status"], "WARN");
+
+    // Legacy BIOS boot: the kernel exposes no efi directory.
+    fs::create_dir_all(fixture.path("firmware")).unwrap();
+    let legacy = fixture.run(&[], None);
+    assert_eq!(legacy["status"], "FAIL", "{legacy}");
+    assert!(summary(&legacy).contains("BIOS legacy"));
+    assert!(legacy["details"]
+        .to_string()
+        .contains("TPM2: non utilizzabile"));
+
+    // UEFI boot with efivars not mounted: unknown.
+    fs::create_dir_all(fixture.path("firmware/efi/efivars")).unwrap();
+    assert_eq!(fixture.run(&[], None)["status"], "WARN");
+
+    // UEFI firmware that lists variables but has no SecureBoot one.
+    variable("BootOrder", 0);
+    let unsupported = fixture.run(&[], None);
+    assert_eq!(unsupported["status"], "FAIL", "{unsupported}");
+
+    variable("SecureBoot", 0);
+    variable("SetupMode", 0);
+    assert_eq!(fixture.run(&[], None)["status"], "FAIL");
+    variable("SecureBoot", 1);
+    assert_eq!(fixture.run(&[], None)["status"], "PASS");
+    variable("SetupMode", 1);
+    assert_eq!(fixture.run(&[], None)["status"], "FAIL");
 }

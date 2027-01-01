@@ -158,18 +158,31 @@ os_family() {
     esac
 }
 
+# Debian/Ubuntu releases keep the Rust version they shipped with, often older than required.
+# Prints the build command for this host; without package lists the distribution's Rust is assumed.
+debian_build_hint() { # MINIMUM_RUST
+    local base='sudo apt update && sudo apt install build-essential python3 tar' rust rustup
+    apt_candidate() { LC_ALL=C apt-cache policy "$1" 2>/dev/null | sed -n 's/^ *Candidate: \([0-9][0-9.]*\).*/\1/p'; }
+    rust=$(apt_candidate rustc)
+    if [[ -z $rust ]] || ge "$rust" "$1"; then echo "$base cargo rustc"; return; fi
+    rustup=$(apt_candidate rustup)
+    if [[ -n $rustup ]]; then echo "$base rustup && rustup default stable"
+    else echo "$base, then install Rust from https://rustup.rs"; fi
+    echo "                 (this distribution packages Rust $rust, older than the required $1)"
+}
+
 # deps MODE: audit (--missing-deps: report everything), build (build + runtime requirements),
 # runtime (installing an existing build). Missing REQUIRED items return 1 and block the
 # caller; OPTIONAL items never block. Audit-tool checks are Arch Linux only.
 deps() {
-    local mode=${1:-audit} family suggest_build='' suggest_runtime='' rv cv nv np libc
+    local mode=${1:-audit} family suggest_build='' suggest_runtime='' suggest_optional='' rv cv nv np libc
     local build_missing=0 runtime_missing=0 optional_missing=0 project_missing=0 node_via_nvm=0 node_missing=0
     local optional_packages='' entry binary package controls tool
     family=$(os_family)
     case $family in
-        Arch) suggest_build='sudo pacman -S --needed base-devel python rust'; suggest_runtime='sudo pacman -S --needed bash python gawk sed grep coreutils' ;;
-        Fedora) suggest_build='sudo dnf install gcc gcc-c++ make python3 tar rust cargo'; suggest_runtime='sudo dnf install bash python3 gawk sed grep coreutils' ;;
-        Debian/Ubuntu) suggest_build='sudo apt update && sudo apt install build-essential python3 tar cargo rustc'; suggest_runtime='sudo apt install bash python3 gawk sed grep coreutils' ;;
+        Arch) suggest_build='sudo pacman -S --needed base-devel python rust'; suggest_runtime='sudo pacman -S --needed bash python gawk sed grep coreutils'; suggest_optional='sudo pacman -S --needed' ;;
+        Fedora) suggest_build='sudo dnf install gcc gcc-c++ make python3 tar rust cargo'; suggest_runtime='sudo dnf install bash python3 gawk sed grep coreutils'; suggest_optional='sudo dnf install' ;;
+        Debian/Ubuntu) suggest_runtime='sudo apt install bash python3 gawk sed grep coreutils'; suggest_optional='sudo apt install' ;;
     esac
     printf '%sDependency check: BaradWatchU Client %s (distribution family: %s)%s\n' "$C_BOLD" "$VERSION" "$family" "$C_RST"
 
@@ -177,6 +190,7 @@ deps() {
         section 'Build requirements (required to compile)'
         # The tray companion (tray-icon, rfd) needs a newer toolchain than the agent alone.
         local rust_min=1.80.0; ((WITH_TRAY == 0)) || rust_min=1.92.0
+        [[ $family != Debian/Ubuntu ]] || suggest_build=$(debian_build_hint "$rust_min")
         if command -v rustc >/dev/null && rv=$(rustc --version|awk '{print $2}') && ge "$rv" "$rust_min"; then dep_ok "rustc $rv"; else dep_required "rustc >= $rust_min$( ((WITH_TRAY)) && echo ' (tray companion; --without-tray needs 1.80)')"; build_missing=1; fi
         if command -v cargo >/dev/null && cv=$(cargo --version|awk '{print $2}') && ge "$cv" "$rust_min"; then dep_ok "cargo $cv"; else dep_required "cargo >= $rust_min"; build_missing=1; fi
         if command -v node >/dev/null && nv=$(node -p 'process.versions.node' 2>/dev/null) && [[ "$nv" == 20.* ]] && ge "$nv" 20.11.1; then
@@ -276,8 +290,8 @@ deps() {
         printf '  %sAll required dependencies are present.%s\n' "$C_OK" "$C_RST"
     fi
     if ((optional_missing)); then
-        printf '  %s%s optional audit tool(s) missing%s: the related checks report WARN until installed.\n' "$C_OPT" "$optional_missing" "$C_RST"
-        [[ -z $optional_packages ]] || echo "  Optional:      sudo pacman -S --needed ${optional_packages% }"
+        printf '  %s%s optional tool(s) missing%s: the related checks or the consent window are limited until installed.\n' "$C_OPT" "$optional_missing" "$C_RST"
+        [[ -z $optional_packages ]] || echo "  Optional:      ${suggest_optional:-install with your package manager:} ${optional_packages% }"
     fi
     ((node_via_nvm == 0)) || echo "  Using nvm Node.js $nv and its matching npm for this build."
     if ((project_missing)) && [[ $mode == build ]]; then echo '  Angular packages will be installed in the build cache; a --no-build install does not need them.'; fi
