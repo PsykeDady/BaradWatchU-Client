@@ -68,8 +68,8 @@ fn is_autostart_cgroup(cgroup: &str) -> bool {
 /// Without a visible icon, starting the tray by hand would show nothing: open the dashboard
 /// instead. Never at login, where the tray must start silently.
 pub fn needs_dashboard() -> bool {
-    let at_login = fs::read_to_string("/proc/self/cgroup")
-        .is_ok_and(|cgroup| is_autostart_cgroup(&cgroup));
+    let at_login =
+        fs::read_to_string("/proc/self/cgroup").is_ok_and(|cgroup| is_autostart_cgroup(&cgroup));
     !at_login && !icon_host_available()
 }
 
@@ -257,6 +257,20 @@ pub fn desktop_entry(exe: &Path) -> Result<String, String> {
     ))
 }
 
+/// An AppImage runs from a folder that changes at every start: what stays is the file named by
+/// its runtime in APPIMAGE. Those variables are inherited by any program started from an
+/// AppImage, so they count only when `exe` is inside that AppImage's APPDIR.
+fn persistent_executable(
+    exe: &Path,
+    appimage: Option<std::ffi::OsString>,
+    appdir: Option<std::ffi::OsString>,
+) -> PathBuf {
+    match (appimage, appdir) {
+        (Some(file), Some(dir)) if !dir.is_empty() && exe.starts_with(&dir) => file.into(),
+        _ => exe.to_path_buf(),
+    }
+}
+
 pub fn set_autostart(enabled: bool, exe: &Path) -> Result<(), String> {
     let path = autostart_file()?;
     if !enabled {
@@ -270,7 +284,11 @@ pub fn set_autostart(enabled: bool, exe: &Path) -> Result<(), String> {
             Err(_) => Ok(()),
         };
     }
-    let entry = desktop_entry(exe)?;
+    let entry = desktop_entry(&persistent_executable(
+        exe,
+        std::env::var_os("APPIMAGE"),
+        std::env::var_os("APPDIR"),
+    ))?;
     let dir = path
         .parent()
         .ok_or("percorso di avvio automatico non valido")?;
@@ -300,6 +318,24 @@ mod tests {
             "app-gnome-baradwatchu\\x2dtray-192249.scope"
         )));
         assert!(!is_autostart_cgroup(""));
+    }
+
+    #[test]
+    fn autostart_names_the_appimage_only_from_inside_it() {
+        let file = || Some("/home/u/BaradWatchU.AppImage".into());
+        let dir = || Some("/tmp/.mount_BaradXY".into());
+        let inside = Path::new("/tmp/.mount_BaradXY/usr/bin/baradwatchu-tray");
+        let installed = Path::new("/usr/bin/baradwatchu-tray");
+        assert_eq!(
+            persistent_executable(inside, file(), dir()),
+            Path::new("/home/u/BaradWatchU.AppImage")
+        );
+        assert_eq!(persistent_executable(installed, file(), dir()), installed);
+        assert_eq!(
+            persistent_executable(installed, file(), Some("".into())),
+            installed
+        );
+        assert_eq!(persistent_executable(inside, None, None), inside);
     }
 
     #[test]

@@ -6,18 +6,20 @@
 #   run node:20-bookworm payload /out        # compile once: agent, tray, web, checks
 #   run debian:13        deb  /out           # the same files as .deb, .rpm and pacman package
 #   run fedora:44        rpm  /out
-#   run archlinux:latest arch /out
+#   run archlinux:latest arch /out         # x86_64 only: Arch Linux has no ARM edition
+#   run debian:13        appimage /out
 #   run ubuntu:24.04     install-test /out   # install, verify and remove on one distribution
 #   run node:20-bookworm source-test /out    # Rust and web tests
 # Every package carries the same executable, so its SHA-256 (which Servers compare) does not
-# depend on the distribution. The payload is built on Debian 12: glibc 2.36 or later is needed.
+# depend on the distribution, only on the machine: x86_64 or aarch64, always the one that
+# runs this script. The payload is built on Debian 12: glibc 2.36 or later is needed.
 
 set -Eeuo pipefail
 
-usage() { echo "Usage: build-package.sh payload|deb|rpm|arch|install-test|source-test OUTPUT_DIR" >&2; exit 2; }
+usage() { echo "Usage: build-package.sh payload|deb|rpm|arch|appimage|install-test|source-test OUTPUT_DIR" >&2; exit 2; }
 (($# == 2)) || usage
 action=$1
-[[ $action =~ ^(payload|deb|rpm|arch|install-test|source-test)$ ]] || usage
+[[ $action =~ ^(payload|deb|rpm|arch|appimage|install-test|source-test)$ ]] || usage
 if [[ ! -e /run/.containerenv && ! -e /.dockerenv ]]; then
     echo "build-package.sh: installs packages as root, run it in a container" >&2
     exit 1
@@ -31,7 +33,14 @@ out=$(cd -- "$2" && pwd)
 work=$(mktemp -d)
 chmod 755 "$work"
 version=$(bash "$root/install.sh" --version | awk '{print $NF}')
-payload=$out/$NAME-$version-payload.tar.gz
+machine=$(uname -m)
+case $machine in
+    x86_64) debian_machine=amd64 ;;
+    aarch64) debian_machine=arm64 ;;
+    *) echo "build-package.sh: $machine is not supported" >&2; exit 1 ;;
+esac
+payload=$out/$NAME-$version-$machine-payload.tar.gz
+appimage=$out/BaradWatchU-Client-$version-$machine.AppImage
 
 # Everything that runs project or packaging code does so as a normal user.
 as_builder() {
@@ -51,7 +60,7 @@ prepare_source() {
     tar -C "$root" --exclude=./.git --exclude=./target --exclude=./web/node_modules \
         --exclude=./web/dist --exclude=./web/.angular --exclude=./web/out-tsc -cf - . | tar -C "$work/source" -xf -
     curl -fsSL --retry 3 -o "$work/rustup-init" \
-        https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init
+        "https://static.rust-lang.org/rustup/dist/$machine-unknown-linux-gnu/rustup-init"
     chmod 755 "$work/rustup-init"
     as_builder "$work/rustup-init" -y --quiet --profile minimal --default-toolchain "$RUST_VERSION"
 }
@@ -90,7 +99,7 @@ build_deb() {
         "$NAME" "$version" "$version" "$(date -R)" > "$tree/debian/changelog"
     cd "$tree"
     as_builder dpkg-buildpackage -us -uc -b
-    cp "$work/${NAME}_$version-1_amd64.deb" "$out/"
+    cp "$work/${NAME}_$version-1_$debian_machine.deb" "$out/"
 }
 
 build_rpm() {
@@ -100,7 +109,7 @@ build_rpm() {
     sed "s/@VERSION@/$version/" "$root/packaging/rpm/$NAME.spec.in" > "$work/$NAME.spec"
     # No %{dist}: one package for every supported Fedora.
     as_builder rpmbuild -bb --define "_topdir $work" --define "dist %{nil}" "$work/$NAME.spec"
-    cp "$work/RPMS/x86_64/$NAME-$version-1.x86_64.rpm" "$out/"
+    cp "$work/RPMS/$machine/$NAME-$version-1.$machine.rpm" "$out/"
 }
 
 build_arch() {
@@ -113,17 +122,75 @@ build_arch() {
     cp "$work/$NAME-$version-1-x86_64.pkg.tar.zst" "$out/"
 }
 
+# For systems where no package can be installed, like immutable ones. The same as a per-user
+# installation: no system service, so no remote requests. The programs need only the C library
+# and libgcc_s of the host, nothing else is bundled.
+build_appimage() {
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -q
+    apt-get install -qy --no-install-recommends gcc libc6-dev squashfs-tools curl ca-certificates
+    # Pinned: the runtime is the first code that runs on the user's machine.
+    local runtime_sha256 app=$work/AppDir
+    case $machine in
+        x86_64) runtime_sha256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d ;;
+        aarch64) runtime_sha256=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 ;;
+    esac
+    curl -fsSL --retry 3 -o "$work/runtime" \
+        "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$machine"
+    echo "$runtime_sha256  $work/runtime" | sha256sum --check --quiet
+    unpack_payload "$app"
+    rm -r "$app/usr/lib/systemd"
+    gcc -O2 -Wall -static -o "$app/AppRun" "$root/packaging/appimage/apprun.c"
+    sed 's#^Exec=.*#Exec=baradwatchu-tray#' "$app/usr/share/applications/baradwatchu-tray.desktop" \
+        > "$app/baradwatchu-tray.desktop"
+    cp "$app/usr/share/icons/hicolor/scalable/apps/$NAME.svg" "$app/"
+    ln -s "$NAME.svg" "$app/.DirIcon"
+    mksquashfs "$app" "$work/root.sqfs" -noappend -comp zstd -root-owned -quiet -no-progress
+    cat "$work/runtime" "$work/root.sqfs" > "$appimage"
+    chmod 755 "$appimage"
+}
+
+# Run COMMAND... as a normal user: a complete report with the original built-in checks.
+audit_test() {
+    # A container fails many requirements: exit codes 1, 3 and 4 are fine.
+    local code=0
+    as_builder "$@" audit --json > "$work/audit.json" || code=$?
+    [[ $code =~ ^(0|1|3|4)$ ]] || { echo "audit: exit code $code" >&2; exit 1; }
+    python3 - "$work/audit.json" <<'PY'
+import json, sys
+report = json.load(open(sys.argv[1]))
+state = report["installation"]["status"]
+print("installation:", state, "- results:", {r["id"]: r["status"] for r in report["results"]})
+sys.exit(state != "VERIFIED" or not report["results"])
+PY
+}
+
+appimage_test() {
+    # Containers have no FUSE: unpack instead of mounting.
+    local run=(env APPIMAGE_EXTRACT_AND_RUN=1 "$work/BaradWatchU Client.AppImage")
+    cp "$appimage" "$work/BaradWatchU Client.AppImage"
+    [[ $(as_builder "${run[@]}" --version) == "BaradWatchU Tray $version" ]]
+    [[ $(as_builder "${run[@]}" agent --version) == "BaradWatchU Client $version" ]]
+    audit_test "${run[@]}" agent
+    # Start at login must name the file, not the folder it is unpacked or mounted in.
+    as_builder "${run[@]}" autostart enable
+    grep -qxF "Exec=\"$work/BaradWatchU Client.AppImage\"" /home/builder/.config/autostart/baradwatchu-tray.desktop
+    as_builder "${run[@]}" autostart disable
+    echo "$appimage: verified on $PRETTY_NAME"
+}
+
 install_test() {
     local package family file
     case " $ID ${ID_LIKE:-} " in
         *' debian '*)
-            family=deb package=$out/${NAME}_$version-1_amd64.deb
+            family=deb package=$out/${NAME}_$version-1_$debian_machine.deb
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -q
             apt-get install -qy --no-install-recommends systemd "$package" ;;
         *' fedora '*)
-            family=rpm package=$out/$NAME-$version-1.x86_64.rpm
-            dnf install -qy --setopt=install_weak_deps=False systemd tar gzip util-linux diffutils "$package" ;;
+            family=rpm package=$out/$NAME-$version-1.$machine.rpm
+            # python3 by name: otherwise it goes away with the package, before the AppImage test.
+            dnf install -qy --setopt=install_weak_deps=False systemd python3 tar gzip util-linux diffutils "$package" ;;
         *' arch '*)
             family=arch package=$out/$NAME-$version-1-x86_64.pkg.tar.zst
             pacman -Syu --noconfirm --needed diffutils
@@ -145,18 +212,7 @@ install_test() {
     # Never enabled by the package: that is the administrator's decision.
     [[ ! -e /etc/systemd/system/multi-user.target.wants/baradwatchu-agent.service ]]
 
-    # A container fails many requirements (exit code 1, 3 or 4); the built-in checks must
-    # still be the original ones and give a complete report.
-    local code=0
-    as_builder baradwatchu-agent audit --json > "$work/audit.json" || code=$?
-    [[ $code =~ ^(0|1|3|4)$ ]] || { echo "audit: exit code $code" >&2; exit 1; }
-    python3 - "$work/audit.json" <<'PY'
-import json, sys
-report = json.load(open(sys.argv[1]))
-state = report["installation"]["status"]
-print("installation:", state, "- results:", {r["id"]: r["status"] for r in report["results"]})
-sys.exit(state != "VERIFIED" or not report["results"])
-PY
+    audit_test baradwatchu-agent
 
     case $family in
         deb) apt-get purge -qy "$NAME" ;;
@@ -168,6 +224,7 @@ PY
         exit 1
     fi
     echo "$package: installed, verified and removed on $PRETTY_NAME"
+    appimage_test
 }
 
 source_test() {

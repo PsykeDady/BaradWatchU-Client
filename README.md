@@ -316,13 +316,15 @@ The installer keeps its build cache, manifest-based reinstall and uninstall; use
 
 | Package | For | Install |
 |---|---|---|
-| `baradwatchu-client_VERSION-1_amd64.deb` | Debian 12+, Ubuntu 24.04+ | `sudo apt install ./FILE.deb` |
-| `baradwatchu-client-VERSION-1.x86_64.rpm` | Fedora 44, 45 | `sudo dnf install ./FILE.rpm` |
-| `baradwatchu-client-VERSION-1-x86_64.pkg.tar.zst` | Arch Linux | `sudo pacman -U FILE.pkg.tar.zst` |
+| `baradwatchu-client_VERSION-1_amd64.deb`, `…_arm64.deb` | Debian 12+, Ubuntu 24.04+ | `sudo apt install ./FILE.deb` |
+| `baradwatchu-client-VERSION-1.x86_64.rpm`, `….aarch64.rpm` | Fedora 44, 45 | `sudo dnf install ./FILE.rpm` |
+| `baradwatchu-client-VERSION-1-x86_64.pkg.tar.zst` | Arch Linux (x86_64 only) | `sudo pacman -U FILE.pkg.tar.zst` |
+| `BaradWatchU-Client-VERSION-x86_64.AppImage`, `…-aarch64.AppImage` | Linux with glibc 2.36+ where no package can be installed (for example immutable systems) | `chmod +x FILE.AppImage`, then run it |
 | `BaradWatchU-Client-VERSION-setup.exe` | Windows (see below) | run it |
 
-- The agent is compiled once and the three Linux packages carry the same files, so its SHA-256, which a Server compares, is the same on every distribution. x86_64 only.
-- **Differences from `install.sh`:** programs go to `/usr/bin`; the system service is installed but **not enabled** (`sudo systemctl enable --now baradwatchu-agent` if you need remote requests; the Barad Policy `startOnBoot` is not applied by packages); start at login is off until you enable it from the tray menu. An upgrade restarts the service only if it is running; an open dashboard or tray must be restarted by hand.
+- The agent is compiled once per machine type (x86_64 and ARM, `aarch64`) and all Linux formats carry the same files, so its SHA-256, which a Server compares, is the same on every distribution; x86_64 and ARM have two different ones.
+- **AppImage = per-user installation:** no system service, so no remote requests. Started without arguments it is the tray companion, which opens the dashboard; `FILE.AppImage agent …` is the `baradwatchu-agent` command (`FILE.AppImage agent audit`). Start at login remembers where the file is: enable it again after moving or renaming the file. It needs Python 3 and the other tools of the checks on the system.
+- **Differences of the packages from `install.sh`:** programs go to `/usr/bin`; the system service is installed but **not enabled** (`sudo systemctl enable --now baradwatchu-agent` if you need remote requests; the Barad Policy `startOnBoot` is not applied by packages); start at login is off until you enable it from the tray menu. An upgrade restarts the service only if it is running; an open dashboard or tray must be restarted by hand.
 - **Do not mix the two installations:** remove the one made by `install.sh` first (`./install.sh -U`), otherwise its service file in `/etc` and its programs in `/usr/local` take precedence over the package.
 - Packages are not signed. The same commands run locally with podman or docker: see the top of `packaging/build-package.sh`.
 

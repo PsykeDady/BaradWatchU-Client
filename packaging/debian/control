@@ -7,7 +7,7 @@ Standards-Version: 4.7.0
 Rules-Requires-Root: no
 
 Package: baradwatchu-client
-Architecture: amd64
+Architecture: amd64 arm64
 Depends: ${shlibs:Depends}, ${misc:Depends}, bash, python3, gawk, sed, grep, coreutils
 Recommends: zenity | kdialog, xdg-utils, libnotify-bin
 Description: workstation security audit client

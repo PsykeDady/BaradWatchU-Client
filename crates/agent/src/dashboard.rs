@@ -223,6 +223,33 @@ fn valid_token(token: &str) -> bool {
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// Every start of an AppImage mounts it in a new folder. Another process is the same program
+/// when it was started from the same AppImage file and is the same executable inside it.
+#[cfg(target_os = "linux")]
+fn same_appimage_program(
+    other: &Path,
+    other_environment: &[u8],
+    current: &Path,
+    appimage: Option<std::ffi::OsString>,
+    appdir: Option<std::ffi::OsString>,
+) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let (Some(appimage), Some(appdir)) = (appimage, appdir) else {
+        return false;
+    };
+    let Ok(inside) = Path::new(&appdir)
+        .canonicalize()
+        .and_then(|dir| current.strip_prefix(dir).map_err(io::Error::other))
+    else {
+        return false;
+    };
+    let expected = [b"APPIMAGE=", appimage.as_bytes()].concat();
+    other.ends_with(inside)
+        && other_environment
+            .split(|byte| *byte == 0)
+            .any(|variable| variable == expected)
+}
+
 /// A recorded session is reused only if its port accepts connections and, on Linux and macOS,
 /// the recorded PID is this same executable (a busy single-threaded server still accepts).
 fn session_alive(session: &Session) -> bool {
@@ -235,7 +262,17 @@ fn session_alive(session: &Session) -> bool {
         let Ok(current) = std::env::current_exe().and_then(|p| p.canonicalize()) else {
             return false;
         };
-        return fs::read_link(format!("/proc/{}/exe", session.pid)).is_ok_and(|exe| exe == current);
+        let Ok(exe) = fs::read_link(format!("/proc/{}/exe", session.pid)) else {
+            return false;
+        };
+        return exe == current
+            || same_appimage_program(
+                &exe,
+                &fs::read(format!("/proc/{}/environ", session.pid)).unwrap_or_default(),
+                &current,
+                std::env::var_os("APPIMAGE"),
+                std::env::var_os("APPDIR"),
+            );
     }
     #[cfg(target_os = "macos")]
     {
@@ -724,6 +761,38 @@ fn write_response(stream: &mut TcpStream, response: Response) -> io::Result<()> 
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn another_mount_of_the_same_appimage_is_the_same_program() {
+        // The current mount must exist; the other one is only compared.
+        let mount = std::env::temp_dir().canonicalize().unwrap();
+        let current = mount.join("usr/bin/baradwatchu-agent");
+        let other = Path::new("/tmp/.mount_other/usr/bin/baradwatchu-agent");
+        let same = |other: &Path, environment: &[u8], appdir: &Path| {
+            same_appimage_program(
+                other,
+                environment,
+                &current,
+                Some("/home/u/B.AppImage".into()),
+                Some(appdir.into()),
+            )
+        };
+        let environment = b"HOME=/home/u\0APPIMAGE=/home/u/B.AppImage\0";
+        assert!(same(other, environment, &mount));
+        assert!(!same(Path::new("/usr/bin/sleep"), environment, &mount));
+        assert!(!same(other, b"APPIMAGE=/home/u/Other.AppImage\0", &mount));
+        assert!(!same(other, b"", &mount));
+        // Variables inherited from some other AppImage: this executable is not inside it.
+        assert!(!same(other, environment, Path::new("/usr")));
+        assert!(!same_appimage_program(
+            other,
+            environment,
+            &current,
+            None,
+            None
+        ));
+    }
 
     #[test]
     fn routes_only_supported_methods_and_known_endpoints() {

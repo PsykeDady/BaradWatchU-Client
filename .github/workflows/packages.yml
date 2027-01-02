@@ -39,8 +39,13 @@ jobs:
   source-test:
     needs: main-only
     if: needs.main-only.outputs.build == 'true'
-    runs-on: ubuntu-latest
+    name: source-test (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -48,12 +53,17 @@ jobs:
           docker run --rm -v "$PWD":/src:ro -v "$PWD/dist":/out node:20-bookworm \
               bash /src/packaging/build-package.sh source-test /out
 
-  # Compiled once; the three package formats carry the same files.
+  # Compiled once per machine type (x86_64, ARM); every format carries the same files.
   linux-packages:
     needs: main-only
     if: needs.main-only.outputs.build == 'true'
-    runs-on: ubuntu-latest
+    name: linux-packages (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@v7
       - run: mkdir dist
@@ -69,30 +79,34 @@ jobs:
           }
           build debian:13 deb
           build fedora:44 rpm
-          build archlinux:latest arch
+          build debian:13 appimage
+          # Arch Linux has no ARM edition.
+          [[ $(uname -m) != x86_64 ]] || build archlinux:latest arch
       - uses: actions/upload-artifact@v7
         with:
-          name: payload
+          name: payload-${{ matrix.runner }}
           path: dist/*-payload.tar.gz
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v7
         with:
-          name: package-linux
+          name: package-linux-${{ matrix.runner }}
           path: |
             dist/*.deb
             dist/*.rpm
             dist/*.pkg.tar.zst
+            dist/*.AppImage
           if-no-files-found: error
 
   install-test:
     needs: linux-packages
-    name: install on ${{ matrix.image }}
-    runs-on: ubuntu-latest
+    name: install on ${{ matrix.image }} (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
         image:
           - debian:12
           - debian:13
@@ -101,10 +115,13 @@ jobs:
           - fedora:44
           - fedora:45
           - archlinux:latest
+        exclude:
+          - { runner: ubuntu-24.04-arm, image: 'archlinux:latest' }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
+          pattern: '*-${{ matrix.runner }}'
           path: dist
           merge-multiple: true
       - run: |

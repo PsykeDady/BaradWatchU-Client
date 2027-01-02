@@ -13,7 +13,7 @@ optdepends=('zenity: consent window'
             'xdg-utils: open the dashboard in the browser'
             'libnotify: audit --notify')
 install=$pkgname.install
-source=("$pkgname-$pkgver-payload.tar.gz")
+source=("$pkgname-$pkgver-x86_64-payload.tar.gz")
 sha256sums=('SKIP')
 # The executable must stay identical in every package: Servers compare its SHA-256.
 options=('!strip' '!debug')

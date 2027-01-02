@@ -1,10 +1,10 @@
 # Client distribution plan
 
-Status: the Arch, Debian/Ubuntu and Fedora packages are built and install-tested in containers by `packaging/build-package.sh`, which `.github/workflows/packages.yml` runs on GitHub. The workflow also compiles the unsigned Windows `setup.exe`, without installing it. There is no macOS package yet.
+Status: the Arch, Debian/Ubuntu and Fedora packages are built and install-tested in containers by `packaging/build-package.sh`, which `.github/workflows/packages.yml` runs on GitHub. The workflow also compiles the unsigned Windows `setup.exe`, without installing it. x86_64 and ARM (`aarch64`) are built natively; Arch is x86_64 only. An AppImage carries the same programs for systems where no package can be installed; it is a per-user installation, without the system service. There is no macOS package yet.
 
 ## Shared build and ownership model
 
-`Cargo.toml` supplies the product version. A release build produces the Rust agent executable plus Angular browser assets under the installer's marked build cache. `build-package.sh payload` stages it once with `install.sh` (Debian 12 container, glibc 2.36) and the three recipes consume those files without changing a byte: the Client verifies its check scripts and Servers compare the SHA-256 of the agent. The local Angular viewer remains separate from the background agent.
+`Cargo.toml` supplies the product version. A release build produces the Rust agent executable plus Angular browser assets under the installer's marked build cache. `build-package.sh payload` stages it once with `install.sh` (Debian 12 container, glibc 2.36) and the recipes consume those files without changing a byte: the Client verifies its check scripts and Servers compare the SHA-256 of the agent. The local Angular viewer remains separate from the background agent.
 
 `product.toml` records target formats, paths, privileges and ownership without duplicating the version. It is planning metadata, not an installer recipe.
 

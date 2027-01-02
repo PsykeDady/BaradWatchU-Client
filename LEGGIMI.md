@@ -316,13 +316,15 @@ L'installer mantiene cache di build, reinstallazione e disinstallazione basate s
 
 | Pacchetto | Per | Installazione |
 |---|---|---|
-| `baradwatchu-client_VERSIONE-1_amd64.deb` | Debian 12+, Ubuntu 24.04+ | `sudo apt install ./FILE.deb` |
-| `baradwatchu-client-VERSIONE-1.x86_64.rpm` | Fedora 44, 45 | `sudo dnf install ./FILE.rpm` |
-| `baradwatchu-client-VERSIONE-1-x86_64.pkg.tar.zst` | Arch Linux | `sudo pacman -U FILE.pkg.tar.zst` |
+| `baradwatchu-client_VERSIONE-1_amd64.deb`, `…_arm64.deb` | Debian 12+, Ubuntu 24.04+ | `sudo apt install ./FILE.deb` |
+| `baradwatchu-client-VERSIONE-1.x86_64.rpm`, `….aarch64.rpm` | Fedora 44, 45 | `sudo dnf install ./FILE.rpm` |
+| `baradwatchu-client-VERSIONE-1-x86_64.pkg.tar.zst` | Arch Linux (solo x86_64) | `sudo pacman -U FILE.pkg.tar.zst` |
+| `BaradWatchU-Client-VERSIONE-x86_64.AppImage`, `…-aarch64.AppImage` | Linux con glibc 2.36+ dove non si possono installare pacchetti (per esempio sistemi immutabili) | `chmod +x FILE.AppImage`, poi avvialo |
 | `BaradWatchU-Client-VERSIONE-setup.exe` | Windows (vedi sotto) | avvialo |
 
-- L'agent viene compilato una volta sola e i tre pacchetti Linux contengono gli stessi file: il suo SHA-256, che un Server confronta, è quindi uguale su ogni distribuzione. Solo x86_64.
-- **Differenze da `install.sh`:** i programmi vanno in `/usr/bin`; il servizio di sistema è installato ma **non abilitato** (`sudo systemctl enable --now baradwatchu-agent` se servono le richieste remote; i pacchetti non applicano `startOnBoot` della Barad Policy); l'avvio al login è spento finché non lo attivi dal menu della tray. Un aggiornamento riavvia il servizio solo se è in esecuzione; una dashboard o una tray aperta va riavviata a mano.
+- L'agent viene compilato una volta per tipo di macchina (x86_64 e ARM, `aarch64`) e tutti i formati Linux contengono gli stessi file: il suo SHA-256, che un Server confronta, è quindi uguale su ogni distribuzione; x86_64 e ARM ne hanno due diversi.
+- **AppImage = installazione per utente:** nessun servizio di sistema, quindi niente richieste remote. Avviata senza argomenti è la tray, che apre la dashboard; `FILE.AppImage agent …` è il comando `baradwatchu-agent` (`FILE.AppImage agent audit`). L'avvio al login ricorda dove si trova il file: riattivalo dopo averlo spostato o rinominato. Sul sistema servono Python 3 e gli altri strumenti dei controlli.
+- **Differenze dei pacchetti da `install.sh`:** i programmi vanno in `/usr/bin`; il servizio di sistema è installato ma **non abilitato** (`sudo systemctl enable --now baradwatchu-agent` se servono le richieste remote; i pacchetti non applicano `startOnBoot` della Barad Policy); l'avvio al login è spento finché non lo attivi dal menu della tray. Un aggiornamento riavvia il servizio solo se è in esecuzione; una dashboard o una tray aperta va riavviata a mano.
 - **Non mescolare le due installazioni:** rimuovi prima quella fatta con `install.sh` (`./install.sh -U`), altrimenti il suo file di servizio in `/etc` e i suoi programmi in `/usr/local` hanno la precedenza sul pacchetto.
 - I pacchetti non sono firmati. Gli stessi comandi funzionano in locale con podman o docker: vedi l'inizio di `packaging/build-package.sh`.
 

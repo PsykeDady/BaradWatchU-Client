@@ -10,8 +10,8 @@ Version:        @VERSION@
 Release:        1%{?dist}
 Summary:        Workstation security audit client
 License:        GPL-3.0-or-later
-Source0:        %{name}-%{version}-payload.tar.gz
-ExclusiveArch:  x86_64
+Source0:        %{name}-%{version}-%{_arch}-payload.tar.gz
+ExclusiveArch:  x86_64 aarch64
 BuildRequires:  systemd-rpm-macros
 Requires:       bash python3 gawk sed grep coreutils
 Requires:       hicolor-icon-theme

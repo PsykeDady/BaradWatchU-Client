@@ -3,7 +3,7 @@
 name = "BaradWatchU Client"
 binary = "baradwatchu-agent"
 version_source = "../Cargo.toml#[workspace.package].version"
-formats = ["linux-source", "arch-pacman", "debian-deb", "fedora-rpm", "windows-setup-exe", "macos-dmg"]
+formats = ["linux-source", "arch-pacman", "debian-deb", "fedora-rpm", "linux-appimage", "windows-setup-exe", "macos-dmg"]
 
 [linux]
 binary_package_path = "/usr/bin/baradwatchu-agent"
