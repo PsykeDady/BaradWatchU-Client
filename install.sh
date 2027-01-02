@@ -154,6 +154,7 @@ os_family() {
         *' arch '*) echo Arch ;;
         *' fedora '*|*' rhel '*) echo Fedora ;;
         *' debian '*|*' ubuntu '*) echo Debian/Ubuntu ;;
+        *' kde-linux '*) echo 'KDE Linux' ;;
         *) echo unknown ;;
     esac
 }
@@ -277,7 +278,7 @@ deps() {
     else
         section 'Audit tools'
         dep_note 'Skipped: this list uses Arch Linux package names. A check whose tool is missing says so in its result.'
-        [[ $family == Fedora || $family == Debian/Ubuntu ]] || dep_note "On $family some built-in checks (for example REQ-001 updates) are not available and report WARN."
+        [[ $family == Fedora || $family == Debian/Ubuntu || $family == 'KDE Linux' ]] || dep_note "On $family some built-in checks (for example REQ-001 updates) are not available and report WARN."
     fi
 
     section 'Summary'

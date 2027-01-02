@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# REQ-001 — software updates: selects the script of the distribution's package manager.
+# REQ-001 — software updates: selects the script of the distribution's update system.
 # Same criterion everywhere: no pending updates in the configured repositories.
 set -u -o pipefail
 id=REQ-001
@@ -10,5 +10,6 @@ case " $distribution $(os_value ID_LIKE) " in
   *' arch '*) exec "$dir/pacman.sh";;
   *' fedora '*|*' rhel '*) exec "$dir/dnf.sh";;
   *' debian '*|*' ubuntu '*) exec "$dir/apt.sh";;
+  *' kde-linux '*) exec "$dir/sysupdate.sh";;
 esac
-printf '{"id":"%s","status":"WARN","summary":"Controllo degli aggiornamenti non disponibile per questa distribuzione","details":["Distribuzione rilevata: %s","Distribuzioni supportate: Arch Linux, Fedora, Debian, Ubuntu e derivate"]}' "$id" "${distribution:-sconosciuta}"
+printf '{"id":"%s","status":"WARN","summary":"Controllo degli aggiornamenti non disponibile per questa distribuzione","details":["Distribuzione rilevata: %s","Distribuzioni supportate: Arch Linux, Fedora, Debian, Ubuntu, KDE Linux e derivate"]}' "$id" "${distribution:-sconosciuta}"

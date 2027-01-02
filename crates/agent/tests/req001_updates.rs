@@ -1,10 +1,10 @@
-// REQ-001 on Linux: distribution selection and the pacman/dnf/apt scripts, with fake tools.
+// REQ-001 on Linux: distribution selection and the pacman/dnf/apt/sysupdate scripts, with fake tools.
 #![cfg(target_os = "linux")]
 
 use serde_json::Value;
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 
-const SCRIPTS: [(&str, &str); 4] = [
+const SCRIPTS: [(&str, &str); 5] = [
     (
         "check.sh",
         include_str!("../../../catalog/checks/REQ-001/check.sh"),
@@ -20,6 +20,10 @@ const SCRIPTS: [(&str, &str); 4] = [
     (
         "apt.sh",
         include_str!("../../../catalog/checks/REQ-001/apt.sh"),
+    ),
+    (
+        "sysupdate.sh",
+        include_str!("../../../catalog/checks/REQ-001/sysupdate.sh"),
     ),
 ];
 const FEDORA: &str = "NAME=\"Fedora Linux\"\nID=fedora\n";
@@ -41,6 +45,8 @@ impl Fixture {
                 ("/run/ostree-booted", "ostree-booted"),
                 ("/usr/bin/dnf", "dnf"),
                 ("/usr/bin/apt-get", "apt-get"),
+                ("/usr/bin/busctl", "busctl"),
+                ("/usr/bin/flatpak", "flatpak"),
                 ("/var/lib/apt/lists", "system-lists"),
                 ("/var/tmp/", ""),
                 ("/usr/bin/checkupdates", "checkupdates"),
@@ -169,6 +175,66 @@ fn debian_family_reports_apt_results_and_leaves_no_files() {
             .filter(|entry| entry.as_ref().unwrap().path().is_dir())
             .count();
         assert_eq!(leftovers, 0, "temporary directory not removed");
+    }
+}
+
+#[test]
+fn kde_linux_checks_image_components_restart_and_flatpak() {
+    const TARGETS: &str = r#"{"type":"a(sso)","data":[[["component","tokamak","/t/component"],["host","host","/t/host"],["machine","box","/t/machine"]]]}"#;
+    let fixture = Fixture::new("kde-linux", "ID=kde-linux\nIMAGE_VERSION=\"10\"\n");
+    let (status, text) = fixture.run();
+    assert_eq!(status, "WARN", "busctl missing: {text}");
+
+    // (host offer, component offer, installed image, Flatpak output and exit code, expected)
+    // An offer of "!" is a failed check.
+    for (host, component, installed, flatpak, code, expected, evidence) in [
+        ("", "", "10", "", 0, "PASS", "sono aggiornati"),
+        (
+            "11",
+            "",
+            "10",
+            "",
+            0,
+            "FAIL",
+            "immagine di sistema: 10 -> 11",
+        ),
+        ("", "12", "10", "", 0, "FAIL", "tokamak: 10 -> 12"),
+        ("", "", "11", "", 0, "FAIL", "serve un riavvio"),
+        ("", "", "10", "org.a\\norg.b\\n", 0, "FAIL", "Flatpak: 2"),
+        (
+            "!",
+            "",
+            "10",
+            "",
+            0,
+            "WARN",
+            "immagine di sistema: verifica",
+        ),
+        ("", "", "10", "", 1, "WARN", "Flatpak: verifica"),
+        ("!", "", "10", "org.a\\n", 0, "FAIL", "Flatpak: 1"),
+    ] {
+        fixture.tool(
+            "busctl",
+            &format!(
+                r#"#!/usr/bin/bash
+offer() {{ [[ $1 != '!' ]] || exit 1; printf 's "%s"\n' "$1"; }}
+case "$*" in
+  *ListTargets) printf '%s\n' '{TARGETS}';;
+  */t/machine*) printf 's "99"\n';;
+  *GetVersion) printf 's "{installed}"\n';;
+  */t/host*CheckNew) offer '{host}';;
+  */t/component*CheckNew) offer '{component}';;
+  *) exit 1;;
+esac
+"#
+            ),
+        );
+        fixture.fake("flatpak", flatpak, code);
+        let (status, text) = fixture.run();
+        assert_eq!(status, expected, "{text}");
+        assert!(text.contains(evidence), "{evidence}: {text}");
+        assert!(!text.contains("99"), "containers are not covered: {text}");
+        assert_no_arch_hints(&text);
     }
 }
 
