@@ -312,7 +312,7 @@ L'installer mantiene cache di build, reinstallazione e disinstallazione basate s
 
 ### Pacchetti Linux e build automatiche
 
-`.github/workflows/packages.yml` costruisce e prova i pacchetti su GitHub a ogni commit di `main` (o quando viene avviato a mano); i pacchetti sono allegati all'esecuzione. Un tag di versione uguale alla versione in `Cargo.toml` (per esempio `0.0.1`) li mette anche, con `SHA256SUMS`, in una release in **bozza**, che resta privata finché qualcuno non la pubblica.
+`.github/workflows/packages.yml` costruisce e prova i pacchetti su GitHub quando viene inviato un tag di versione. Il tag deve essere uguale alla versione in `Cargo.toml` (per esempio `0.0.1`) e puntare a un commit di `main`; i pacchetti finiscono, con `SHA256SUMS`, in una release in **bozza**, che resta privata finché qualcuno non la pubblica. Un push normale non costruisce nulla. Avviato a mano su `main` (Actions → Packages → Run workflow) allega soltanto i pacchetti all'esecuzione, per provarli senza una release.
 
 | Pacchetto | Per | Installazione |
 |---|---|---|

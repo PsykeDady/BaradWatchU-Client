@@ -1,13 +1,12 @@
-# Builds and tests the packages, only for commits of main. The packages are attached to the
-# run; a version tag (0.0.1) on main also puts them in a draft release, which stays private
-# until someone publishes it. The Linux steps are the commands of packaging/build-package.sh
+# Builds and tests the packages when a version tag (0.0.1) on main is pushed, and puts them in
+# a draft release, which stays private until someone publishes it. Started by hand on main, it
+# only attaches them to the run. The Linux steps are the commands of packaging/build-package.sh
 # and work the same on a local machine with podman or docker.
 name: Packages
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
     tags: ['[0-9]+.[0-9]+.[0-9]+']
 
 permissions:

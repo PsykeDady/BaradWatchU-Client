@@ -312,7 +312,7 @@ The installer keeps its build cache, manifest-based reinstall and uninstall; use
 
 ### Linux packages and automatic builds
 
-`.github/workflows/packages.yml` builds and tests the packages on GitHub for every commit of `main` (or when started by hand); they are attached to the run. A version tag equal to the version in `Cargo.toml` (for example `0.0.1`) also puts them, with `SHA256SUMS`, in a **draft** release that stays private until someone publishes it.
+`.github/workflows/packages.yml` builds and tests the packages on GitHub when a version tag is pushed. The tag must equal the version in `Cargo.toml` (for example `0.0.1`) and point to a commit of `main`; the packages go, with `SHA256SUMS`, in a **draft** release that stays private until someone publishes it. An ordinary push builds nothing. Started by hand on `main` (Actions → Packages → Run workflow) it only attaches the packages to the run, to try them without a release.
 
 | Package | For | Install |
 |---|---|---|
