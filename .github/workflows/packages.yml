@@ -1,0 +1,164 @@
+# Builds and tests the packages, only for commits of main. The packages are attached to the
+# run; a version tag (0.0.1) on main also puts them in a draft release, which stays private
+# until someone publishes it. The Linux steps are the commands of packaging/build-package.sh
+# and work the same on a local machine with podman or docker.
+name: Packages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  # A tag, or a run started by hand, can point to any branch.
+  main-only:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: check
+        run: |
+          if [[ $GITHUB_REF == refs/heads/main ]] ||
+              { [[ $GITHUB_REF == refs/tags/* ]] && git merge-base --is-ancestor HEAD origin/main; }; then
+              echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::$GITHUB_REF is not on main: nothing is built"
+          fi
+      - name: The tag must be the project version
+        if: github.ref_type == 'tag'
+        run: test "$(./install.sh --version)" = "BaradWatchU Client $GITHUB_REF_NAME"
+
+  source-test:
+    needs: main-only
+    if: needs.main-only.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          mkdir dist
+          docker run --rm -v "$PWD":/src:ro -v "$PWD/dist":/out node:20-bookworm \
+              bash /src/packaging/build-package.sh source-test /out
+
+  # Compiled once; the three package formats carry the same files.
+  linux-packages:
+    needs: main-only
+    if: needs.main-only.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: mkdir dist
+      - name: Compile
+        run: |
+          docker run --rm -v "$PWD":/src:ro -v "$PWD/dist":/out node:20-bookworm \
+              bash /src/packaging/build-package.sh payload /out
+      - name: Package
+        run: |
+          build() {
+              docker run --rm -v "$PWD":/src:ro -v "$PWD/dist":/out "$1" \
+                  bash /src/packaging/build-package.sh "$2" /out
+          }
+          build debian:13 deb
+          build fedora:44 rpm
+          build archlinux:latest arch
+      - uses: actions/upload-artifact@v7
+        with:
+          name: payload
+          path: dist/*-payload.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-linux
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
+          if-no-files-found: error
+
+  install-test:
+    needs: linux-packages
+    name: install on ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - debian:12
+          - debian:13
+          - ubuntu:24.04
+          - ubuntu:26.04
+          - fedora:44
+          - fedora:45
+          - archlinux:latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: |
+          docker run --rm -v "$PWD":/src:ro -v "$PWD/dist":/out ${{ matrix.image }} \
+              bash /src/packaging/build-package.sh install-test /out
+
+  # Only builds the (unsigned) setup.exe: it is not installed here.
+  windows-setup:
+    needs: main-only
+    if: needs.main-only.outputs.build == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+      - name: Inno Setup 6
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+              choco install innosetup --version=6.3.2 --yes --no-progress
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Build the setup
+        run: |
+          .\install.ps1 -Package -OutputDir "$env:RUNNER_TEMP\setup"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-windows
+          path: ${{ runner.temp }}/setup/*.exe
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [source-test, install-test, windows-setup]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - name: Create the draft release
+        run: |
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          gh release create "$TAG" --draft --verify-tag --title "BaradWatchU Client $TAG" --generate-notes -- *

@@ -1,0 +1,16 @@
+#!/usr/bin/make -f
+# The payload is already compiled and validated (packaging/build-package.sh payload).
+%:
+	dh $@
+
+override_dh_auto_install:
+	mkdir -p debian/baradwatchu-client
+	cp -a payload/usr debian/baradwatchu-client/
+
+# The executable must stay identical in every package: Servers compare its SHA-256.
+override_dh_strip:
+override_dh_dwz:
+
+# Enabling the service is the administrator's decision; an upgrade restarts it if it runs.
+override_dh_installsystemd:
+	dh_installsystemd --no-enable --no-start --restart-after-upgrade

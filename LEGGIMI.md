@@ -310,6 +310,22 @@ Un'installazione per utente non è un'installazione guasta: serve per sviluppo, 
 
 L'installer mantiene cache di build, reinstallazione e disinstallazione basate sul manifest; impostazioni utente, controlli personalizzati e storico non vengono mai toccati. Non crea pacchetti del package manager. `./install.sh --help` elenca tutte le opzioni. Se la cache è stata creata da un'altra cartella sorgente (per esempio, il progetto è stato spostato dopo un'installazione interrotta), entrambi gli installer mostrano i due percorsi e chiedono se eliminare il tentativo precedente e continuare; senza terminale si fermano e spiegano come procedere.
 
+### Pacchetti Linux e build automatiche
+
+`.github/workflows/packages.yml` costruisce e prova i pacchetti su GitHub a ogni commit di `main` (o quando viene avviato a mano); i pacchetti sono allegati all'esecuzione. Un tag di versione uguale alla versione in `Cargo.toml` (per esempio `0.0.1`) li mette anche, con `SHA256SUMS`, in una release in **bozza**, che resta privata finché qualcuno non la pubblica.
+
+| Pacchetto | Per | Installazione |
+|---|---|---|
+| `baradwatchu-client_VERSIONE-1_amd64.deb` | Debian 12+, Ubuntu 24.04+ | `sudo apt install ./FILE.deb` |
+| `baradwatchu-client-VERSIONE-1.x86_64.rpm` | Fedora 44, 45 | `sudo dnf install ./FILE.rpm` |
+| `baradwatchu-client-VERSIONE-1-x86_64.pkg.tar.zst` | Arch Linux | `sudo pacman -U FILE.pkg.tar.zst` |
+| `BaradWatchU-Client-VERSIONE-setup.exe` | Windows (vedi sotto) | avvialo |
+
+- L'agent viene compilato una volta sola e i tre pacchetti Linux contengono gli stessi file: il suo SHA-256, che un Server confronta, è quindi uguale su ogni distribuzione. Solo x86_64.
+- **Differenze da `install.sh`:** i programmi vanno in `/usr/bin`; il servizio di sistema è installato ma **non abilitato** (`sudo systemctl enable --now baradwatchu-agent` se servono le richieste remote; i pacchetti non applicano `startOnBoot` della Barad Policy); l'avvio al login è spento finché non lo attivi dal menu della tray. Un aggiornamento riavvia il servizio solo se è in esecuzione; una dashboard o una tray aperta va riavviata a mano.
+- **Non mescolare le due installazioni:** rimuovi prima quella fatta con `install.sh` (`./install.sh -U`), altrimenti il suo file di servizio in `/etc` e i suoi programmi in `/usr/local` hanno la precedenza sul pacchetto.
+- I pacchetti non sono firmati. Gli stessi comandi funzionano in locale con podman o docker: vedi l'inizio di `packaging/build-package.sh`.
+
 ### Windows: install.ps1 e setup.exe
 
 Su Windows esiste solo l'**installazione di sistema** (Program Files, per tutti gli utenti, con il servizio Windows che mantiene i tunnel verso i Server). `install.ps1` è l'equivalente di `install.sh`: compila come utente corrente, genera il setup con Inno Setup 6 e lo esegue **con privilegi elevati (richiesta UAC: servono credenziali di amministratore)**. Se la richiesta UAC viene rifiutata o non vista, non viene modificato nulla e la console chiede `Retry the UAC prompt? [y/N]` (come il nuovo tentativo di sudo di `install.sh`; senza una console interattiva lo script si ferma e basta rilanciarlo, con `-NoBuild` che riusa la compilazione). Windows blocca per impostazione predefinita gli script non firmati, quindi va avviato tramite Windows PowerShell con un bypass valido solo per quel processo:

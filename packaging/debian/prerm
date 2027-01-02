@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+# debhelper leaves this out for a service that the package does not start.
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+	deb-systemd-invoke stop baradwatchu-agent.service >/dev/null || true
+fi
+#DEBHELPER#

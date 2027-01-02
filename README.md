@@ -310,6 +310,22 @@ A per-user installation is not a broken one: it is meant for development, tests 
 
 The installer keeps its build cache, manifest-based reinstall and uninstall; user settings, custom checks and history are never touched. It does not create a package-manager package. `./install.sh --help` lists all options. If the cache was built from another source folder (for example, the project was moved after an interrupted installation), both installers show the two paths and ask whether to delete the previous attempt and continue; without a terminal they stop and explain what to do.
 
+### Linux packages and automatic builds
+
+`.github/workflows/packages.yml` builds and tests the packages on GitHub for every commit of `main` (or when started by hand); they are attached to the run. A version tag equal to the version in `Cargo.toml` (for example `0.0.1`) also puts them, with `SHA256SUMS`, in a **draft** release that stays private until someone publishes it.
+
+| Package | For | Install |
+|---|---|---|
+| `baradwatchu-client_VERSION-1_amd64.deb` | Debian 12+, Ubuntu 24.04+ | `sudo apt install ./FILE.deb` |
+| `baradwatchu-client-VERSION-1.x86_64.rpm` | Fedora 44, 45 | `sudo dnf install ./FILE.rpm` |
+| `baradwatchu-client-VERSION-1-x86_64.pkg.tar.zst` | Arch Linux | `sudo pacman -U FILE.pkg.tar.zst` |
+| `BaradWatchU-Client-VERSION-setup.exe` | Windows (see below) | run it |
+
+- The agent is compiled once and the three Linux packages carry the same files, so its SHA-256, which a Server compares, is the same on every distribution. x86_64 only.
+- **Differences from `install.sh`:** programs go to `/usr/bin`; the system service is installed but **not enabled** (`sudo systemctl enable --now baradwatchu-agent` if you need remote requests; the Barad Policy `startOnBoot` is not applied by packages); start at login is off until you enable it from the tray menu. An upgrade restarts the service only if it is running; an open dashboard or tray must be restarted by hand.
+- **Do not mix the two installations:** remove the one made by `install.sh` first (`./install.sh -U`), otherwise its service file in `/etc` and its programs in `/usr/local` take precedence over the package.
+- Packages are not signed. The same commands run locally with podman or docker: see the top of `packaging/build-package.sh`.
+
 ### Windows: install.ps1 and setup.exe
 
 On Windows there is only the **system installation** (Program Files, all users, with the Windows service that keeps the Server tunnels). `install.ps1` is the counterpart of `install.sh`: it builds as the current user, compiles the setup with Inno Setup 6 and runs it **elevated (UAC prompt: administrator credentials are required)**. If the UAC prompt is refused or missed, nothing is changed and the console asks `Retry the UAC prompt? [y/N]` (like the sudo retry of `install.sh`; without an interactive console the script stops and can simply be run again, `-NoBuild` reusing the build). Windows blocks unsigned scripts by default, so start it through Windows PowerShell with a process-only bypass:

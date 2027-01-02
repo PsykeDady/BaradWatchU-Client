@@ -1,0 +1,8 @@
+# The service is never enabled here; one that runs must not keep the replaced executable.
+post_upgrade() {
+    [ ! -d /run/systemd/system ] || systemctl try-restart baradwatchu-agent.service || :
+}
+
+pre_remove() {
+    [ ! -d /run/systemd/system ] || systemctl disable --now baradwatchu-agent.service || :
+}

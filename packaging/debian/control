@@ -1,0 +1,19 @@
+Source: baradwatchu-client
+Section: admin
+Priority: optional
+Maintainer: BaradWatchU maintainers <maintainers@baradwatchu.invalid>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+
+Package: baradwatchu-client
+Architecture: amd64
+Depends: ${shlibs:Depends}, ${misc:Depends}, bash, python3, gawk, sed, grep, coreutils
+Recommends: zenity | kdialog, xdg-utils, libnotify-bin
+Description: workstation security audit client
+ BaradWatchU Client checks this workstation against a catalog of security
+ requirements, keeps the reports (JSON and PDF) and shows them in a local
+ dashboard. A tray companion shows notifications and consent requests.
+ .
+ The system service, needed only for audits requested by a trusted
+ BaradWatchU Server, is installed but not enabled.

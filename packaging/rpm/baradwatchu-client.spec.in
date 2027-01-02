@@ -1,0 +1,56 @@
+# Built by packaging/build-package.sh rpm, which fills in the version from Cargo.toml.
+# The payload is already compiled. Nothing may change its bytes: no stripping, no rewritten
+# script interpreters (the Client verifies its check scripts, Servers the executable).
+%global debug_package %{nil}
+%global __os_install_post %{nil}
+%global _build_id_links none
+
+Name:           baradwatchu-client
+Version:        @VERSION@
+Release:        1%{?dist}
+Summary:        Workstation security audit client
+License:        GPL-3.0-or-later
+Source0:        %{name}-%{version}-payload.tar.gz
+ExclusiveArch:  x86_64
+BuildRequires:  systemd-rpm-macros
+Requires:       bash python3 gawk sed grep coreutils
+Requires:       hicolor-icon-theme
+Recommends:     (zenity or kdialog)
+Recommends:     xdg-utils
+Recommends:     libnotify
+%{?systemd_requires}
+
+%description
+BaradWatchU Client checks this workstation against a catalog of security
+requirements, keeps the reports (JSON and PDF) and shows them in a local
+dashboard. A tray companion shows notifications and consent requests.
+
+The system service, needed only for audits requested by a trusted BaradWatchU
+Server, is installed but not enabled.
+
+%prep
+%setup -q -c
+
+%build
+
+%install
+mkdir -p %{buildroot}
+cp -a usr %{buildroot}/
+
+%post
+%systemd_post baradwatchu-agent.service
+
+%preun
+%systemd_preun baradwatchu-agent.service
+
+%postun
+%systemd_postun_with_restart baradwatchu-agent.service
+
+%files
+%license LICENSE
+%{_bindir}/baradwatchu-agent
+%{_bindir}/baradwatchu-tray
+%{_unitdir}/baradwatchu-agent.service
+%{_datadir}/baradwatchu-client/
+%{_datadir}/applications/baradwatchu-tray.desktop
+%{_datadir}/icons/hicolor/scalable/apps/baradwatchu-client.svg
